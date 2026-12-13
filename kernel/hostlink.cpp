@@ -36,6 +36,7 @@
 #include "pidfd.h"
 #include "shm.h"
 #include "torch.h"
+#include "wifi.h"
 
 namespace idroid::hostlink {
 
@@ -664,6 +665,123 @@ void* audio_main(void* arg) {
   return nullptr;
 }
 
+
+// ---- Wi-Fi ----
+
+constexpr uint32_t kWifiMagic = 0x46574449;      // 'IDWF': the current network
+constexpr uint32_t kWifiScanMagic = 0x53574449;  // 'IDWS': the last scan
+constexpr uint32_t kWifiAskScan = 0x51574449;    // 'IDWQ': to Android, scan again
+constexpr uint32_t kWifiAskJoin = 0x4a574449;    // 'IDWJ': to Android, join this network
+struct WifiScan {
+  uint32_t count;
+  wifi::ScanEntry entries[wifi::kMaxScan];
+};
+std::mutex g_wifi_fds_lock;
+int g_wifi_listener = -1;
+int g_wifi_client = -1;
+
+bool valid_wifi_report(const wifi::Report& r) {
+  return (r.powered == 0 || r.powered == 1) &&
+         (r.associated == 0 || r.associated == 1) &&
+         r.ssid_len <= sizeof(r.ssid);
+}
+
+bool recv_all(int fd, void* dst, size_t n) {
+  auto* p = static_cast<uint8_t*>(dst);
+  while (n) {
+    ssize_t r = recv(fd, p, n, 0);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) return false;
+    p += r;
+    n -= static_cast<size_t>(r);
+  }
+  return true;
+}
+
+// Carries iOS's requests (scan, join) to Android over the connected link.
+void* wifi_ask_main(void*) {
+  uint32_t seen = 0;
+  while (true) {
+    wifi::JoinRequest join{};
+    int kind = wifi::take_request(&seen, &join, 5'000'000'000LL);
+    if (kind == 1 || kind == 2) {
+      uint8_t msg[4 + sizeof join];
+      uint32_t tag = kind == 1 ? kWifiAskScan : kWifiAskJoin;
+      memcpy(msg, &tag, 4);
+      size_t n = 4;
+      if (kind == 2) {
+        memcpy(msg + 4, &join, sizeof join);
+        n += sizeof join;
+      }
+      {
+        std::lock_guard<std::mutex> hold(g_wifi_fds_lock);
+        if (g_wifi_client >= 0) {
+          size_t off = 0;
+          while (off < n) {
+            ssize_t w = send(g_wifi_client, msg + off, n - off, MSG_NOSIGNAL);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) break;
+            off += static_cast<size_t>(w);
+          }
+        }
+      }
+      memset(msg, 0, sizeof msg);  // the password, if any, leaves no copy here
+    }
+    memset(&join, 0, sizeof join);
+  }
+  return nullptr;
+}
+
+void* wifi_main(void*) {
+  const int ls = g_wifi_listener;
+  const uid_t uid = getuid();
+  while (true) {
+    pollfd ready{ls, POLLIN, 0};
+    if (poll(&ready, 1, -1) < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    int fd;
+    {
+      std::lock_guard<std::mutex> hold(g_wifi_fds_lock);
+      fd = accept4(ls, nullptr, nullptr, SOCK_CLOEXEC);
+      if (fd < 0) {
+        if (errno == EINTR || errno == EAGAIN) continue;
+        break;
+      }
+      g_wifi_client = fd;
+    }
+    ucred peer{};
+    socklen_t len = sizeof peer;
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) == 0 && peer.uid == uid) {
+      // Records: a 4-byte tag, then its payload: 'IDWF' the current network (Report),
+      // 'IDWS' the last scan (count + kMaxScan entries).
+      while (true) {
+        uint32_t magic;
+        if (!recv_all(fd, &magic, 4)) break;
+        if (magic == kWifiMagic) {
+          wifi::Report reading;
+          if (!recv_all(fd, &reading, sizeof reading)) break;
+          if (valid_wifi_report(reading)) wifi::report(reading);
+        } else if (magic == kWifiScanMagic) {
+          WifiScan scan;
+          if (!recv_all(fd, &scan, sizeof scan)) break;
+          if (scan.count <= wifi::kMaxScan) wifi::report_scan(scan.entries, scan.count);
+        } else {
+          break;
+        }
+      }
+    }
+    std::lock_guard<std::mutex> hold(g_wifi_fds_lock);
+    close(fd);
+    g_wifi_client = -1;
+  }
+  std::lock_guard<std::mutex> hold(g_wifi_fds_lock);
+  close(ls);
+  g_wifi_listener = -1;
+  return nullptr;
+}
+
 }  // namespace
 
 int audio_open(bool cloexec) {
@@ -1183,6 +1301,42 @@ void changed(bool shown_by_host) {
   if (shown_by_host) ++g_host_changes;
   pthread_cond_broadcast(&g_cond);
   pthread_mutex_unlock(&g_lock);
+}
+
+bool serve_wifi(const char* path) {
+  int fd = listen_unix(path, "wifi");
+  if (fd < 0) return false;
+  pthread_t t;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  g_wifi_listener = fd;
+  int err = create_host_thread(&t, &attr, wifi_main, nullptr);
+  if (err == 0) {
+    pthread_t ask;
+    if (create_host_thread(&ask, &attr, wifi_ask_main, nullptr) != 0)
+      logf("ikernel: wifi link: cannot start the request writer");
+  }
+  pthread_attr_destroy(&attr);
+  if (err != 0) {
+    logf("ikernel: wifi link: cannot start listener: errno %d", err);
+    close(fd);
+    g_wifi_listener = -1;
+    unlink(path);
+    return false;
+  }
+  return true;
+}
+
+void wifi_before_fork() { g_wifi_fds_lock.lock(); }
+
+void wifi_after_fork(bool child) {
+  if (child) {
+    if (g_wifi_client >= 0) close(g_wifi_client);
+    if (g_wifi_listener >= 0) close(g_wifi_listener);
+    g_wifi_client = g_wifi_listener = -1;
+  }
+  g_wifi_fds_lock.unlock();
 }
 
 }  // namespace idroid::hostlink

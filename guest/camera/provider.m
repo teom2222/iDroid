@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Private class layouts, stream properties and callback signatures were
 // observed at the provider boundary on the iPhone14,7 guest.
+#if __has_include(<Foundation/Foundation.h>)
 #include <Accelerate/Accelerate.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CMFormatDescription.h>
@@ -16,6 +17,9 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#else
+#include "linux.h"  // scripts/build-camera-linux.sh: no Apple SDK
+#endif
 
 #define TORCH_DEVICE "/dev/idroid-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
@@ -73,6 +77,8 @@ struct StreamState {
   bool hasStillOutput;
   int width, height;
   bool front;
+  int lens;              /* the Android lens: 0 the main one, 1 the ultra-wide */
+  int minFps, maxFps;    /* from the prepared profile's stream format */
   int control; /* fd + 1 while active, zero-initialized by Core Media */
   int torchFd; /* /dev/idroid-torch fd + 1 while active */
   float torchLevel;
@@ -86,6 +92,13 @@ struct StreamState {
   pthread_t pumpThread;
   bool hasPumpThread;
 };
+
+static NSString *port_type(struct StreamState *state) {
+  return state->front ? @"PortTypeFront" : state->lens == 1 ? @"PortTypeBackSuperWide" : @"PortTypeBack";
+}
+static NSString *unique_id(struct StreamState *state) {
+  return state->front ? @"Front Camera" : state->lens == 1 ? @"Back Super Wide Camera" : @"Back Camera";
+}
 
 static uint64_t torch_now_ns(void) {
   struct timespec ts;
@@ -322,13 +335,13 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
         @{@"PrimaryScaler" : configuration, @"StillImage" : configuration},
     @"VideoOutputHandlers" : [NSDictionary dictionary],
     @"VideoOutputsEnabled" : [NSDictionary dictionary],
-    @"MinimumFrameRate" : @15,
-    @"MaximumFrameRate" : @30,
+    @"MinimumFrameRate" : @(state->minFps),
+    @"MaximumFrameRate" : @(state->maxFps),
 
     @"SupportedColorSpaces" : @[ @0 ],
     @"FormatIndex" : @0,
-    @"PortType" : state->front ? @"PortTypeFront" : @"PortTypeBack",
-    @"UniqueID" : state->front ? @"Front Camera" : @"Back Camera"
+    @"PortType" : port_type(state),
+    @"UniqueID" : unique_id(state)
   };
   if (CFEqual(k, CFSTR("TorchLevel"))) {
     if (!torch_host_has_flash(state)) return -12784;
@@ -381,8 +394,8 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
         @"SensorWidth" : @(state->width),
         @"SensorHeight" : @(state->height),
         @"FormatDescription" : (id)fmt,
-        @"VideoMaxFrameRate" : @30,
-        @"VideoMinFrameRate" : @15
+        @"VideoMaxFrameRate" : @(state->maxFps),
+        @"VideoMinFrameRate" : @(state->minFps)
       } ]);
       CFRelease(fmt);
     }
@@ -508,7 +521,7 @@ static bool supported_size(struct FrameSize size) {
          (uint64_t)size.width * size.height <= 4096 * 3072;
 }
 
-static void pump(CFTypeRef stream, int fd, uint64_t session, NSArray *outputs, bool front) {
+static void pump(CFTypeRef stream, int fd, uint64_t session, NSArray *outputs, NSString *port) {
   struct StreamState *state = CMBaseObjectGetDerivedStorage(stream);
   uint8_t *buf = NULL;
   int count = 0;
@@ -561,7 +574,7 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, NSArray *outputs, b
                                 kCVImageBufferYCbCrMatrix_ITU_R_601_4,
                                 kCVAttachmentMode_ShouldPropagate);
           CVBufferSetAttachment(pixel, CFSTR("MetadataDictionary"),
-                                (CFTypeRef) @{@"PortType" : front ? @"PortTypeFront" : @"PortTypeBack"},
+                                (CFTypeRef) @{@"PortType" : port},
                                 kCVAttachmentMode_ShouldPropagate);
           emit(pixel, pts);
           if (output == outputs.firstObject)
@@ -630,6 +643,19 @@ static int start_stream(CFTypeRef stream) {
     return -12780;
   }
   bool front = state->front;
+  int lens = state->lens, maxFps = state->maxFps;
+  NSString *port = port_type(state);
+  size_t poolWidth = 0, poolHeight = 0;
+  for (NSDictionary *output in outputs) {
+    if ([output[@"StillImage"] boolValue]) continue;
+    CVPixelBufferRef probe = NULL;
+    if (!CVPixelBufferPoolCreatePixelBuffer(NULL, (CVPixelBufferPoolRef)output[@"BufferPool"], &probe) && probe) {
+      poolWidth = CVPixelBufferGetWidth(probe);
+      poolHeight = CVPixelBufferGetHeight(probe);
+      CVPixelBufferRelease(probe);
+    }
+    break;
+  }
   uint64_t expectedSession = state->session;
   pthread_mutex_unlock(&state->lock);
 
@@ -643,6 +669,20 @@ static int start_stream(CFTypeRef stream) {
   if (control < 0) {
     close(fd);
     return -12780;
+  }
+  // What this stream wants of the Android camera, ahead of its sizes: tag 2, the lens, the
+  // frame rate and the size of the primary output's buffers (little-endian u16s), so that
+  // the app picks a preview of that shape and rate instead of guessing (CameraLink).
+  {
+    uint8_t want[7] = {2, (uint8_t)lens, (uint8_t)maxFps, 0, 0, 0, 0};
+    if (poolWidth > 0 && poolHeight > 0 && poolWidth < 65536 && poolHeight < 65536) {
+      want[3] = poolWidth & 0xff; want[4] = poolWidth >> 8;
+      want[5] = poolHeight & 0xff; want[6] = poolHeight >> 8;
+    }
+    ssize_t n;
+    do {
+      n = write(control, want, sizeof(want));
+    } while (n < 0 && errno == EINTR);
   }
 
   pthread_mutex_lock(&state->lock);
@@ -671,7 +711,7 @@ static int start_stream(CFTypeRef stream) {
   pthread_mutex_unlock(&state->lock);
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
                  ^{
-                   pump(stream, fd, session, outputs, front);
+                   pump(stream, fd, session, outputs, port);
                  });
   return 0;
 }
@@ -743,7 +783,8 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
   for (NSDictionary *device in devices) {
     NSString *name = device[@"uniqueName"];
     BOOL front = [name isEqualToString:@"Front Camera"];
-    if (!front && ![name isEqualToString:@"Back Camera"]) continue;
+    BOOL superWide = [name isEqualToString:@"Back Super Wide Camera"];
+    if (!front && !superWide && ![name isEqualToString:@"Back Camera"]) continue;
     NSDictionary *formats = device[@"MultiStream"][@"FigCaptureStreamFormats"];
     // Prepared profiles have one physical stream format per wide-angle lens.
     NSDictionary *format = formats.count == 1 ? [formats allValues].firstObject : nil;
@@ -758,6 +799,10 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
     state->width = [format[@"SensorWidth"] intValue];
     state->height = [format[@"SensorHeight"] intValue];
     state->front = front;
+    state->lens = superWide ? 1 : 0;
+    int maxFps = [format[@"MaxFrameRate"] intValue], minFps = [format[@"MinFrameRate"] intValue];
+    state->maxFps = maxFps >= 15 && maxFps <= 120 ? maxFps : 30;
+    state->minFps = minFps >= 1 && minFps <= state->maxFps ? minFps : 15;
     state->properties = [device[@"iDroidLensProperties"] mutableCopy];
     [streams addObject:(id)stream];
     CFRelease(stream);

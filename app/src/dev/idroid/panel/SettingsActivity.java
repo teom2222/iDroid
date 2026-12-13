@@ -265,6 +265,7 @@ public final class SettingsActivity extends Activity {
             });
             row(guest, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
         }
+        daily();
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
@@ -286,6 +287,207 @@ public final class SettingsActivity extends Activity {
             modes[which].save(this);
             render();
         });
+    }
+
+    /**
+     * The choices for using iOS here every day (Daily): kept running in the background, the
+     * screen's sleep, the app as Android's Home screen, and Android's own apps.
+     */
+    private void daily() {
+        LinearLayout g = group(getString(R.string.daily_title));
+        boolean bg = Daily.background(this);
+        row(g, getString(R.string.daily_background), getString(bg ? R.string.daily_background_on : R.string.daily_off), v -> {
+            Daily.setBackground(this, !bg);
+            if (bg) IosService.stop(this);
+            go(Page.MAIN);
+        });
+        boolean screen = Daily.keepScreenOn(this);
+        row(g, getString(R.string.daily_screen), getString(screen ? R.string.daily_screen_on : R.string.daily_screen_off), v -> {
+            Daily.setKeepScreenOn(this, !screen);
+            go(Page.MAIN);
+        });
+        boolean home = Daily.homeOffered(this) && Daily.isHome(this);
+        row(g, getString(R.string.daily_home), getString(home ? R.string.daily_home_on : R.string.daily_home_off), v -> {
+            if (home) stopBeingHome(); else becomeHome();
+        });
+        boolean pin = Daily.pinned(this);
+        row(g, getString(R.string.daily_pin), getString(pin ? R.string.daily_pin_on : R.string.daily_pin_off), v -> {
+            Daily.setPinned(this, !pin);
+            go(Page.MAIN);
+        });
+        boolean bar = Daily.statusBar(this);
+        row(g, getString(R.string.daily_status_bar), getString(bar ? R.string.daily_status_bar_on : R.string.daily_off), v -> {
+            Daily.setStatusBar(this, !bar);
+            go(Page.MAIN);
+        });
+        boolean iosCalls = Daily.iosCalls(this);
+        row(g, getString(R.string.daily_ios_calls), getString(iosCalls ? R.string.daily_ios_calls_on : R.string.daily_ios_calls_off), v -> {
+            Daily.setIosCalls(this, !iosCalls);
+            go(Page.MAIN);
+        });
+        boolean camera60 = Daily.camera60(this);
+        row(g, getString(R.string.daily_camera60), getString(camera60 ? R.string.daily_camera60_on : R.string.daily_camera60_off), v -> {
+            Daily.setCamera60(this, !camera60);
+            go(Page.MAIN);
+        });
+        boolean uiFirst = Daily.uiFirst(this);
+        row(g, getString(R.string.daily_ui_first), getString(uiFirst ? R.string.daily_ui_first_on : R.string.daily_ui_first_off), v -> {
+            Daily.setUiFirst(this, !uiFirst);
+            go(Page.MAIN);
+        });
+        boolean light = Daily.lightGraphics(this);
+        row(g, getString(R.string.daily_light), getString(light ? R.string.daily_light_on : R.string.daily_light_off), v -> {
+            Daily.setLightGraphics(this, !light);
+            go(Page.MAIN);
+        });
+        boolean own = Daily.ownKernel(this);
+        row(g, getString(R.string.daily_own_kernel), getString(own ? R.string.daily_own_kernel_on : R.string.daily_own_kernel_off), v -> {
+            Daily.setOwnKernel(this, !own);
+            go(Page.MAIN);
+        });
+        boolean wifi = Daily.wifi(this);
+        row(g, getString(R.string.daily_wifi), getString(wifi ? R.string.daily_wifi_on : R.string.daily_off), v -> {
+            Daily.setWifi(this, !wifi);
+            go(Page.MAIN);
+        });
+        boolean diag = Daily.diagnostics(this);
+        row(g, getString(R.string.daily_diagnostics), getString(diag ? R.string.daily_diagnostics_on : R.string.daily_diagnostics_off), v -> {
+            Daily.setDiagnostics(this, !diag);
+            go(Page.MAIN);
+        });
+        boolean hz60 = Daily.hz60(this);
+        row(g, getString(R.string.daily_hz60), getString(hz60 ? R.string.daily_hz60_on : R.string.daily_hz60_off), v -> {
+            Daily.setHz60(this, !hz60);
+            go(Page.MAIN);
+        });
+        row(g, getString(R.string.rec_title), getString(R.string.rec_title_detail),
+                v -> startActivity(new android.content.Intent(this, RecorderActivity.class)));
+        boolean island = Daily.island(this);
+        row(g, getString(R.string.daily_island), getString(island ? R.string.daily_island_on : R.string.daily_off), v -> {
+            Daily.setIsland(this, !island);
+            go(Page.MAIN);
+        });
+        if (island) {
+            boolean calls = checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            boolean music = MediaListener.granted(this);
+            row(g, getString(R.string.daily_island_access), getString(R.string.daily_island_access_detail,
+                    getString(calls ? R.string.daily_yes : R.string.daily_no), getString(music ? R.string.daily_yes : R.string.daily_no)),
+                    v -> islandAccess());
+        }
+        boolean lock = Daily.faceLock(this);
+        row(g, getString(R.string.daily_lock), getString(lock ? R.string.daily_lock_on : R.string.daily_off), v -> {
+            if (!lock && !FaceLock.secure(this)) {
+                android.widget.Toast.makeText(this, R.string.daily_lock_no_screen_lock, android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            Daily.setFaceLock(this, !lock);
+            go(Page.MAIN);
+        });
+        if (lock) {
+            int delay = Daily.faceLockDelay(this);
+            row(g, getString(R.string.daily_lock_after), getString(delay == 0 ? R.string.daily_lock_after_0
+                    : delay == 1 ? R.string.daily_lock_after_1 : R.string.daily_lock_after_5), v -> {
+                Daily.setFaceLockDelay(this, delay == 0 ? 1 : delay == 1 ? 5 : 0);
+                go(Page.MAIN);
+            });
+        }
+        boolean faceId = Daily.iosFaceId(this);
+        row(g, getString(R.string.daily_ios_face_id), getString(faceId ? R.string.daily_ios_face_id_on : R.string.daily_off), v -> {
+            if (!faceId && !FaceLock.secure(this)) {
+                android.widget.Toast.makeText(this, R.string.daily_lock_no_screen_lock, android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            Daily.setIosFaceId(this, !faceId);
+            go(Page.MAIN);
+        });
+        row(g, getString(R.string.apps_title), getString(R.string.daily_apps_detail),
+                v -> startActivity(new android.content.Intent(this, AppsActivity.class)));
+        row(g, getString(R.string.daily_vendor), getString(R.string.daily_vendor_detail), v -> {
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ignored) { }
+        });
+    }
+
+    private static final int REQUEST_PHONE = 81;
+
+    /**
+     * What the island needs to see calls and music: the phone's state (a permission Android
+     * asks about), then notification access (a page of Android's settings).
+     */
+    private void islandAccess() {
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {android.Manifest.permission.READ_PHONE_STATE}, REQUEST_PHONE);
+            return;
+        }
+        openNotificationAccess();
+    }
+
+    private void openNotificationAccess() {
+        if (MediaListener.granted(this)) return;
+        android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+        if (Build.VERSION.SDK_INT >= 30)
+            i = new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                            new android.content.ComponentName(this, MediaListener.class).flattenToString());
+        try {
+            startActivity(i);
+        } catch (RuntimeException e) {
+            try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+            catch (RuntimeException ignored) { }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == REQUEST_PHONE) {
+            render();
+            openNotificationAccess();  // music next, whatever was said to calls
+        }
+    }
+
+    /** Offers the app as Android's Home screen and opens Android's choice of it. */
+    private void becomeHome() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.daily_home)
+                .setMessage(R.string.daily_home_explain)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    Daily.setHomeOffered(this, true);
+                    openHomeChoice();
+                })
+                .show();
+    }
+
+    /** Gives Android's launcher back: the app no longer offers itself, and Android asks again. */
+    private void stopBeingHome() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.daily_home)
+                .setMessage(R.string.daily_home_undo)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    Daily.setHomeOffered(this, false);
+                    openHomeChoice();
+                })
+                .show();
+    }
+
+    private void openHomeChoice() {
+        try {
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
+        } catch (RuntimeException e) {  // a phone without that page: its default apps
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (page == Page.MAIN) render();  // back from Android's settings: what they changed
     }
 
     /**
@@ -348,7 +550,7 @@ public final class SettingsActivity extends Activity {
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         head.addView(icon, new LinearLayout.LayoutParams(dp(88), dp(88)));
-        TextView name = label(head, "iDroid", 24, WHITE);
+        TextView name = label(head, getString(R.string.app_name), 24, WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(0, dp(10), 0, 0);
         name.setGravity(Gravity.CENTER_HORIZONTAL);

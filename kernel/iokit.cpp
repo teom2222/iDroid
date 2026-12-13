@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "acm.h"
 #include "battery.h"
 #include "commpage.h"
 #include "gpu.h"
@@ -35,6 +36,7 @@
 #include "signals.h"
 #include "shm.h"
 #include "vm.h"
+#include "wifi.h"
 
 namespace idroid::iokit {
 
@@ -97,14 +99,13 @@ struct Value {
   uint32_t bits = 64;
   bool b = false;
   std::string s;  // string or data bytes
-  std::vector<std::pair<std::string, Value>> dict;
+  // A key and its value. Not a std::pair: libstdc++ (the glibc build, scripts/build-ikernel-linux.sh)
+  // will not make a vector of a pair whose type is not complete yet.
+  struct KV;
+  std::vector<KV> dict;
   std::vector<Value> arr;
 
-  const Value* get(const char* key) const {
-    for (const auto& kv : dict)
-      if (kv.first == key) return &kv.second;
-    return nullptr;
-  }
+  const Value* get(const char* key) const;
 
   // IOKit's serializer marks a floating-point CFNumber by its size, 63 bits for a double and
   // 31 for a float, and sends its bits as they are (Flutter gives an IOSurface's width and
@@ -134,6 +135,18 @@ struct Value {
     return d > -9.2e18 && d < 9.2e18 ? static_cast<uint64_t>(static_cast<int64_t>(d)) : UINT64_MAX;
   }
 };
+
+struct Value::KV {
+  std::string first;
+  Value second;
+  KV(std::string f, Value v) : first(std::move(f)), second(std::move(v)) {}
+};
+
+const Value* Value::get(const char* key) const {
+  for (const auto& kv : dict)
+    if (kv.first == key) return &kv.second;
+  return nullptr;
+}
 
 bool equal(const Value& a, const Value& b) {
   if (a.t != b.t) {
@@ -684,6 +697,37 @@ void add_smc() {
   g_nodes.push_back(std::move(n));
 }
 
+// The credential manager's service (kernel/acm.h), which the SEP's driver publishes on the
+// phone: LocalAuthentication finds it by class and opens its user client. Below IOResources.
+void add_credential_manager() {
+  int parent = -1;
+  uint64_t top = 0;
+  for (size_t i = 0; i < g_nodes.size(); ++i) {
+    if (conforms(g_nodes[i], "AppleCredentialManager")) return;
+    if (parent < 0 && g_nodes[i].cls == "IOResources") parent = static_cast<int>(i);
+    if (g_nodes[i].id > top) top = g_nodes[i].id;
+  }
+  if (parent < 0) return;
+  auto str = [](const char* s) {
+    Value v;
+    v.t = Value::kString;
+    v.s = s;
+    return v;
+  };
+  Node n;
+  n.name = n.cls = "AppleCredentialManager";
+  n.chain = {"AppleCredentialManager", "IOService", "IORegistryEntry", "OSObject"};
+  n.id = top + 1;
+  n.planes = 1;
+  n.props.t = Value::kDict;
+  n.props.dict = {{"IOClass", str("AppleCredentialManager")},
+                  {"IOProviderClass", str("IOResources")},
+                  {"IOUserClientClass", str("AppleCredentialManagerUserClient")}};
+  n.parent = parent;
+  g_nodes[parent].children.push_back(static_cast<int>(g_nodes.size()));
+  g_nodes.push_back(std::move(n));
+}
+
 // What the actuator's driver publishes when the actuator's firmware runs. The audio server
 // starts its haptic server (com.apple.audio.hapticd) at the first match of this class and not
 // before, so without the service every haptic ends at a connection nobody accepts. The
@@ -730,6 +774,71 @@ void set_prop(Value& dict, const char* key, Value val) {
     }
   }
   dict.dict.emplace_back(key, std::move(val));
+}
+
+// With the host Wi-Fi bridge on (kernel/wifi.h), en0 is the phone's Wi-Fi: the device tree
+// gets a wlan node, which launchd's wifid job requires, and the en0 add_network_stack made
+// becomes an 802.11 interface on an 802.11 controller. Without the bridge en0 stays
+// Ethernet, so wifid is never started (it waits forever on Wi-Fi hardware that is not there).
+void add_wifi() {
+  if (!wifi::enabled()) return;
+  auto data = [](const void* p, size_t n) {
+    Value v;
+    v.t = Value::kData;
+    v.s.assign(static_cast<const char*>(p), n);
+    return v;
+  };
+  auto str = [](const char* s) {
+    Value v;
+    v.t = Value::kString;
+    v.s = s;
+    return v;
+  };
+  int iface = -1;
+  bool have_dt = false;
+  uint64_t top = 0;
+  for (size_t i = 0; i < g_nodes.size(); ++i) {
+    if (g_nodes[i].id > top) top = g_nodes[i].id;
+    if (iface < 0 && g_nodes[i].name == "en0" && conforms(g_nodes[i], "IONetworkInterface"))
+      iface = static_cast<int>(i);
+    if (g_nodes[i].name == "wlan" && (g_nodes[i].planes & 2)) have_dt = true;
+  }
+  if (iface < 0) return;
+  if (!have_dt && g_dt_root >= 0) {
+    Node dt;
+    dt.name = "wlan";
+    dt.cls = "IOPlatformDevice";
+    dt.chain = {"IOPlatformDevice", "IOService", "IORegistryEntry", "OSObject"};
+    dt.id = ++top;
+    dt.planes = 2;
+    dt.props.t = Value::kDict;
+    dt.props.dict = {{"name", data("wlan\0", 5)},
+                     {"compatible", data("wlan\0", 5)},
+                     {"device_type", data("network\0", 8)}};
+    dt.parent = g_dt_root;
+    g_nodes[g_dt_root].children.push_back(static_cast<int>(g_nodes.size()));
+    g_nodes.push_back(std::move(dt));
+  }
+  Node& in = g_nodes[iface];
+  in.cls = "IO80211Interface";
+  in.chain = {"IO80211Interface", "IOEthernetInterface", "IONetworkInterface", "IOService",
+              "IORegistryEntry", "OSObject"};
+  set_prop(in.props, "IOClass", str("IO80211Interface"));
+  set_prop(in.props, "IOProviderClass", str("IO80211Controller"));
+  set_prop(in.props, "IOInterfaceName", str("en0"));
+  set_prop(in.props, "IO80211InterfaceRole", str("Infrastructure"));
+  set_prop(in.props, "IOMACAddress", data(wifi::kEn0Mac, sizeof wifi::kEn0Mac));
+  int ctl = in.parent;
+  if (ctl < 0) return;
+  Node& c = g_nodes[ctl];
+  c.name = "iDroidWLANController";
+  c.cls = "IO80211Controller";
+  c.chain = {"IO80211Controller", "IOEthernetController", "IONetworkController", "IOService",
+             "IORegistryEntry", "OSObject"};
+  set_prop(c.props, "IOClass", str("IO80211Controller"));
+  set_prop(c.props, "IOMACAddress", data(wifi::kEn0Mac, sizeof wifi::kEn0Mac));
+  if (c.parent >= 0 && g_nodes[c.parent].name == "idroid-net")
+    set_prop(g_nodes[c.parent].props, "name", str("wlan"));
 }
 
 void sync_display_timing() {
@@ -838,6 +947,8 @@ void load() {
   add_network_stack();
   add_smc();
   add_haptics();
+  add_credential_manager();
+  add_wifi();
   ILOG(kLoad, "IOKit registry: %zu nodes", g_nodes.size());
 }
 
@@ -2711,6 +2822,13 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
     case 2862: {  // io_service_open_extended(owningTask, connect_type, ndr, properties)
       if (!need_node()) return true;
       uint32_t type = rd.u32();
+      // IO80211.framework falls back to SIOCGA80211/SIOCSA80211 socket ioctls when the
+      // 802.11 interface or controller has no user client (kernel/wifi.cpp answers them).
+      if (conforms(g_nodes[node], "IO80211Controller") ||
+          conforms(g_nodes[node], "IO80211Interface")) {
+        out.ret = kIOReturnUnsupported;
+        return true;
+      }
       ILOG(kMissing, "IOServiceOpen %s type %u", g_nodes[node].cls.c_str(), type);
       if (conforms(g_nodes[node], gpu::kServiceClass) && type == gpu::kEventClient) {
         // A shared event's port: no connection of this process's, an object every process
@@ -2987,11 +3105,66 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           const uint8_t command = static_cast<uint8_t>(inband[kCommand]);
           obytes[kResult] = command == kGetKeyFromIndex ? kKeyIndexRangeError : kKeyNotFound;
         }
+      } else if (cls == "AppleCredentialManager") {
+        // Selector 0's structure out is inband, or at ool_output past 4096 bytes.
+        const bool to_ool = ool_addr && ool_out;
+        std::vector<uint8_t> buf(to_ool ? (ool_out > 16384 ? 16384 : ool_out) : inband_out);
+        size_t n = buf.size();
+        out.ret = acm::method(selector, reinterpret_cast<const uint8_t*>(inband.data()), inband.size(),
+                              buf.data(), &n, oscal.data(), scalar_out);
+        if (out.ret) {
+          ILOG(kMissing, "AppleCredentialManager command %#x -> %#x",
+               inband.size() > 4 ? static_cast<uint8_t>(inband[4]) : 0u, out.ret);
+          return true;
+        }
+        if (to_ool) {
+          if (n && !vm::range_in_guest(ool_addr, n)) { out.ret = kIOReturnBadArgument; return true; }
+          memcpy(reinterpret_cast<void*>(ool_addr), buf.data(), n);
+          ool_written = n;
+          inband_out = 0;
+        } else {
+          inband_out = static_cast<uint32_t>(n);
+          obytes.assign(buf.begin(), buf.begin() + n);
+        }
       } else if (cls == "AppleKeyStore" && selector == 7 && scalar_out >= 1) {
         // aks_get_lock_state(handle) -> keybag state bits: locked 1, no passcode set 2,
         // has been unlocked since boot 4. A phone without a passcode: its keybag is open
         // from boot on (what waits for "first unlock" goes ahead).
         oscal[0] = 2 | 4;
+      } else if (cls == "AppleKeyStore" && (selector == 17 || selector == 35 || selector == 31)) {
+        // aks_get_device_state (17), its extended form (35) and aks_get_configuration (31):
+        // DER, a SET of SEQUENCE { UTF8String key, INTEGER value }. An empty answer reads as
+        // every field 0, and a lock state of 0 is "unlocked, with a passcode": Settings then
+        // asks for a passcode nobody set. Here, as for selector 7: no passcode, unlocked since
+        // boot (ss 6), lock state "disabled" (sls 3), no failed attempts or backoff.
+        static const std::pair<const char*, uint8_t> kState[] = {
+            {"sb", 0}, {"sr", 0}, {"ss", 6}, {"sas", 0}, {"sfa", 0},
+            {"sgs", 0}, {"sls", 3}, {"sgpe", 0}, {"srcd", 0}};
+        static const std::pair<const char*, uint8_t> kConfig[] = {
+            {"bd", 0}, {"gp", 0}, {"mua", 10}};
+        std::vector<uint8_t> der = {0x31, 0};
+        auto put = [&der](const char* key, uint8_t value) {
+          const size_t kl = strlen(key);
+          der.insert(der.end(), {0x30, static_cast<uint8_t>(kl + 5), 0x0c, static_cast<uint8_t>(kl)});
+          der.insert(der.end(), key, key + kl);
+          der.insert(der.end(), {0x02, 0x01, value});
+        };
+        if (selector == 31) for (auto& kv : kConfig) put(kv.first, kv.second);
+        else for (auto& kv : kState) put(kv.first, kv.second);
+        der[1] = static_cast<uint8_t>(der.size() - 2);
+        if (ool_addr && ool_out) {
+          if (ool_out < der.size() || !vm::range_in_guest(ool_addr, der.size())) {
+            out.ret = kIOReturnNoSpace;
+            return true;
+          }
+          memcpy(reinterpret_cast<void*>(ool_addr), der.data(), der.size());
+          ool_written = der.size();
+          inband_out = 0;
+        } else {
+          if (inband_out < der.size()) { out.ret = kIOReturnNoSpace; return true; }
+          inband_out = static_cast<uint32_t>(der.size());
+          obytes = der;
+        }
       } else if (cls == "AppleKeyStore" && selector == 10 && !inband.empty() && inband.size() <= 64) {
         // aks_wrap_key(key, class, handle) -> wrapped key, class. On the phone the keybag's
         // class keys live in the SEP and wrap with AES; there is no SEP here, and nothing
@@ -3101,6 +3274,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
   (void)kIOReturnNoDevice;
 }
 
-void init() { g_latest_motion = shm::make<LatestMotion>(); }
+void init() {
+  g_latest_motion = shm::make<LatestMotion>();
+  acm::init();
+}
 
 }  // namespace idroid::iokit

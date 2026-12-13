@@ -827,6 +827,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      */
     @Override
     public void onRefreshRate(int hz) {
+        if (hz > 60 && Daily.hz60(getContext())) hz = 60;  // the battery's choice (Daily)
         // Heard again at each panel power change: never back below the most this
         // guest has reported (clearFailure resets it between boots).
         if (hz > requestedHz) requestedHz = hz;
@@ -1153,6 +1154,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             }
             return true;
         }
+        // Each move as it comes, not batched to the next frame: up to a frame less from finger
+        // to iOS (the touch panel samples faster than the screen refreshes).
+        if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(e);
         if (zoomButton != null && zoomTouch(e)) return true;
         switch (action) {
             case MotionEvent.ACTION_DOWN:

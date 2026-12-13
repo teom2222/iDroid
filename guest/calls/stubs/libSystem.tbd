@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-calls-linux.sh: the install name and only the symbols
+# guest/calls uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ __Block_object_assign, __Block_object_dispose, __NSConcreteGlobalBlock, __NSConcreteStackBlock, __dispatch_main_q, _close, _connect, _dispatch_async, _dispatch_get_global_queue, _dispatch_main, _dlopen, _exit, _free, _memchr, _memmove, _memset, _memcpy, _bzero, _read, _setsockopt, _sleep, _snprintf, _socket, _strcmp, _strdup, _strlen, _strtol, _write ]
+...

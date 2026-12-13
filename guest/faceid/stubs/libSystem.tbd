@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-faceid-linux.sh: only the install name and the symbols
+# idroid-faceid uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ _pthread_create, _syslog, _socket, _bind, _listen, _accept, _read, _write, _poll, _close, _unlink, _chmod, _strlcpy, _strcmp, _getprogname, _sleep, __dispatch_main_q, _dispatch_async_f, _dispatch_sync_f, _memset, _memcpy, _bzero ]
+...

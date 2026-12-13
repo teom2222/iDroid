@@ -12,8 +12,8 @@
     <string name="back">Back</string>
     <string name="retry">Check again</string>
 
-    <string name="welcome_title">Welcome to iDroid</string>
-    <string name="welcome_body">iDroid runs iOS, the operating system for iPhone, inside this app.</string>
+    <string name="welcome_title">Welcome to Daily OS</string>
+    <string name="welcome_body">Daily OS runs iOS, the operating system for iPhone, inside this app.</string>
     <string name="welcome_note">The firmware is downloaded from Apple\'s servers and prepared once; you can leave the app meanwhile. It is Apple\'s software: by downloading it you agree to use it under Apple\'s license.</string>
     <string name="welcome_start">Start</string>
     <string name="welcome_choose">Choose what to run. The others can be added later, in Settings.</string>
@@ -71,13 +71,13 @@
     <string name="phantom_adb_xiaomi">On Xiaomi, Redmi and POCO phones first turn on <b>USB debugging (Security settings)</b> in Developer options: without it the last command is refused.</string>
     <string name="phantom_adb_note">The app cannot read the limit ADB sets. A device restart may undo it; if iOS stops after a restart, run the commands again.</string>
     <string name="battery_item">Battery optimization</string>
-    <string name="battery_off">Off for iDroid</string>
+    <string name="battery_off">Off for Daily OS</string>
     <string name="battery_on">On: Android may stop the download or iOS in the background</string>
     <string name="battery_allow">Allow running in the background</string>
-    <string name="vendor_hint">On some phones (Xiaomi, Huawei, OPPO, vivo…) also allow iDroid to auto-start and to run in the background in the system\'s app settings.</string>
+    <string name="vendor_hint">On some phones (Xiaomi, Huawei, OPPO, vivo…) also allow Daily OS to auto-start and to run in the background in the system\'s app settings.</string>
 
     <string name="firmware_title">iOS firmware</string>
-    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts iDroid uses.</string>
+    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts Daily OS uses.</string>
     <string name="firmware_installed">The firmware is installed.</string>
     <string name="firmware_metered">This is a metered connection (mobile data?). The download is %1$s.</string>
     <string name="firmware_download">Download</string>
@@ -112,8 +112,8 @@
     <string name="firmware_delete">Delete the download</string>
 
     <string name="first_boot_title">The first start</string>
-    <string name="first_boot_body">The first start of iOS builds its app registry and Home Screen. That takes <b>about a minute</b>. Later starts are faster.\n\n• Keep iDroid open and the screen on. Do not swipe it away from the recent apps: that stops iOS.\n• Better plugged in: it works the processor hard.\n• Android\'s back gesture from the left edge is iOS\'s back. The volume keys are the iPhone\'s.</string>
-    <string name="first_boot_body_mac">The first start of macOS boots to LoginWindow and builds the desktop session. That takes <b>about a minute</b>. Later starts are faster.\n\n• Sign in at LoginWindow with account <b>darwin</b> and initial password <b>darwin</b>.\n• Tap the floating <b>⌨</b> button in the bottom-right corner to open the Android keyboard and Mac modifier bar.\n• The screen acts as a relative trackpad: move one finger to steer the pointer, tap to click, hold still for half a second then slide to drag a window by its title bar, and use two fingers to right-click or scroll.\n• Keep iDroid open and the screen on. Better plugged in: it works the processor hard.</string>
+    <string name="first_boot_body">The first start of iOS builds its app registry and Home Screen. That takes <b>about a minute</b>. Later starts are faster.\n\n• Keep Daily OS open and the screen on. Do not swipe it away from the recent apps: that stops iOS.\n• Better plugged in: it works the processor hard.\n• Android\'s back gesture from the left edge is iOS\'s back. The volume keys are the iPhone\'s.</string>
+    <string name="first_boot_body_mac">The first start of macOS boots to LoginWindow and builds the desktop session. That takes <b>about a minute</b>. Later starts are faster.\n\n• Sign in at LoginWindow with account <b>darwin</b> and initial password <b>darwin</b>.\n• Tap the floating <b>⌨</b> button in the bottom-right corner to open the Android keyboard and Mac modifier bar.\n• The screen acts as a relative trackpad: move one finger to steer the pointer, tap to click, and use two fingers to right-click or scroll.\n• Keep Daily OS open and the screen on. Better plugged in: it works the processor hard.</string>
     <string name="first_boot_start">Start iOS</string>
     <string name="first_boot_no_firmware">The firmware is not installed yet.</string>
 
@@ -123,7 +123,7 @@
 
     <string name="notification_channel">Firmware download</string>
     <string name="notification_title">Downloading the iOS firmware</string>
-    <!-- Installing an IPA file shared to iDroid or opened with it (InstallActivity, Installer). -->
+    <!-- Installing an IPA file shared to Daily OS or opened with it (InstallActivity, Installer). -->
     <string name="ipa_pick">Install IPA</string>
     <string name="ipa_pick_detail">Choose a local .ipa file to install in %1$s</string>
     <string name="ipa_no_picker">No file picker available.</string>
@@ -131,7 +131,7 @@
     <string name="ipa_target">Install in iOS</string>
     <string name="ipa_not_ipa">Not an IPA file: %1$s</string>
     <string name="ipa_not_zip">%1$s is not an IPA file (not a ZIP archive).</string>
-    <string name="ipa_no_payload">%1$s has no app in it (no Payload folder).</string>
+  <string name="ipa_no_payload">%1$s has no app in it (no Payload folder).</string>
     <string name="ipa_no_ios">Set up iOS in iDroid first.</string>
     <string name="ipa_storage_full">Storage filled up while unpacking the IPA. Free space and try again.</string>
     <string name="ipa_no_space">Not enough storage: %1$s needed, %2$s free.</string>
@@ -182,13 +182,13 @@
     <string name="logs_failed">Could not collect the logs: %1$s</string>
     <string name="settings_about">About</string>
     <string name="settings_licenses">Licenses</string>
-    <string name="about_body">iDroid runs the system of an iPhone, iOS, inside an Android app, directly on this device\'s processor.</string>
+    <string name="about_body">Daily OS runs the system of an iPhone, iOS, inside an Android app, directly on this device\'s processor.</string>
     <string name="about_site">Website</string>
     <string name="about_source">Source code</string>
     <string name="about_releases">All releases</string>
-    <string name="about_firmware">The iOS firmware is Apple\'s software, downloaded from Apple\'s servers and used under Apple\'s license; iDroid contains none of it. iDroid is not affiliated with Apple or Google.</string>
-    <string name="about_trademark">The name iDroid and its picture are the project\'s: the license of the code grants no rights to them (TRADEMARKS.md in the source).</string>
-    <string name="licenses_body">iDroid is free software: you can pass it on and change it under the GNU General Public License, version 3 or (at your option) any later version. It comes with no warranty.</string>
+    <string name="about_firmware">The iOS firmware is Apple\'s software, downloaded from Apple\'s servers and used under Apple\'s license; Daily OS contains none of it. Daily OS is not affiliated with Apple or Google.</string>
+    <string name="about_trademark">Daily OS is a changed build of iDroid (github.com/tiann/iDroid), made for one person\'s phone. The name iDroid and its picture are that project\'s: the license of the code grants no rights to them.</string>
+    <string name="licenses_body">Daily OS is free software: you can pass it on and change it under the GNU General Public License, version 3 or (at your option) any later version. It comes with no warranty.</string>
     <string name="licenses_gpl">GNU General Public License</string>
     <string name="licenses_notices">Notices of the parts</string>
     <string name="licenses_components">Parts from others</string>
@@ -196,7 +196,7 @@
     <string name="licenses_missing">This build has no %1$s.</string>
 
     <!-- New versions (UpdateCheck). -->
-    <string name="update_title">iDroid %1$s is available (this is %2$s)</string>
+    <string name="update_title">Daily OS %1$s is available (this is %2$s)</string>
     <string name="update_no_notes">This release has no notes.</string>
     <string name="update_download">Download</string>
     <string name="update_later">Later</string>
@@ -207,6 +207,144 @@
     <string name="update_available">Version %1$s is available</string>
     <string name="update_failed">Could not check: %1$s</string>
 
+
+    <string name="app_name">Daily OS</string>
+
+    <!-- Daily use (Daily, IosService, AppsActivity). -->
+    <string name="ios_channel">iOS running</string>
+    <string name="ios_running">iOS is running</string>
+    <string name="ios_running_detail">Kept on in the background, with its sound</string>
+    <string name="ios_android_apps">Android apps</string>
+    <string name="ios_power_off">Turn off iOS</string>
+    <string name="apps_title">Android apps</string>
+    <string name="apps_search">Search apps</string>
+    <string name="apps_cannot_open">Could not open %1$s</string>
+    <string name="daily_title">Daily use</string>
+    <string name="daily_background">Keep iOS running in the background</string>
+    <string name="daily_background_on">On: iOS and its sound go on when you leave the app</string>
+    <string name="daily_off">Off</string>
+    <string name="daily_screen">Keep the screen on</string>
+    <string name="daily_screen_on">On: the screen does not sleep while iOS shows</string>
+    <string name="daily_screen_off">Off: Android\'s sleep timer applies</string>
+    <string name="daily_home">Use iOS as the Home screen</string>
+    <string name="daily_home_on">On: Android\'s Home gesture and button open iOS\'s Home Screen</string>
+    <string name="daily_home_off">Off: Home opens Android\'s launcher</string>
+    <string name="daily_home_explain">Android\'s Home gesture and button will open iOS\'s Home Screen instead of Android\'s launcher. In the next screen pick Daily OS as the Home app. Android\'s apps stay one tap away: Settings, Android apps, or the iOS notification.</string>
+    <string name="daily_home_undo">Home will open Android\'s launcher again. In the next screen pick your old launcher.</string>
+    <string name="daily_pin">Pin iOS to the screen</string>
+    <string name="daily_pin_on">On: no swipe leaves iOS. To unpin, swipe up and hold, or hold Back and Recents</string>
+    <string name="daily_pin_off">Off: Android\'s gestures work as usual</string>
+    <string name="daily_apps_detail">Open an Android app without leaving iOS\'s Home</string>
+    <string name="daily_vendor">Auto-start and battery (Xiaomi and others)</string>
+    <string name="daily_vendor_detail">Allow auto-start and No restrictions for battery, so Android does not stop iOS</string>
+
+    <string name="apps_pinned">iOS is pinned to the screen: unpin it first (swipe up and hold, or hold Back and Recents)</string>
+    <string name="daily_status_bar">Status bar from Android</string>
+    <string name="daily_status_bar_on">Wi‑Fi, mobile network and Bluetooth in iOS\'s own status bar</string>
+    <string name="daily_camera60">iOS camera: 60 fps and ultra-wide</string>
+    <string name="daily_camera60_on">1080p 60 fps video and the 0.5× lens in iOS\'s own Camera (experimental, after the next start of iOS)</string>
+    <string name="daily_camera60_off">Off: iOS\'s Camera films at 720p 30 fps with the main lens</string>
+    <string name="daily_gpu_compressed">Smoother graphics (Snapdragon 8 Gen 2)</string>
+    <string name="daily_gpu_compressed_on">On: the GPU keeps its pictures compressed, for more frames and less heat. Turn it off if black dots show while scrolling (after the next start of iOS)</string>
+    <string name="daily_gpu_compressed_off">Off: pictures uncompressed, as the official app does</string>
+    <string name="daily_ui_first">iOS interface first</string>
+    <string name="daily_ui_first_on">On: the screen\'s drawing and the Home Screen run ahead of iOS\'s background services (photo analysis, indexing), for fewer stutters and less heat</string>
+    <string name="daily_ui_first_off">Off: every iOS process weighs the same</string>
+    <string name="daily_own_kernel">Daily OS kernel</string>
+    <string name="daily_own_kernel_on">On: iOS runs on Daily OS\'s own build of the kernel, which Face ID, Wi-Fi and the modem will need (after the next start of iOS). If iOS does not start, turn it off</string>
+    <string name="daily_own_kernel_off">Off: iOS runs on the official iDroid kernel</string>
+    <string name="daily_wifi">Wi-Fi in iOS</string>
+    <string name="daily_wifi_on">On: iOS sees the phone\'s Wi-Fi as its own (network, signal). If iOS does not start, turn it off (after the next start of iOS)</string>
+    <string name="daily_diagnostics">Hardware log</string>
+    <string name="daily_diagnostics_on">On: the kernel logs what iOS asks of hardware it does not emulate yet, for Face ID, Wi-Fi and the modem. iOS is slower while it is on (after the next start of iOS)</string>
+    <string name="daily_diagnostics_off">Off</string>
+    <string name="daily_light">Lighter graphics</string>
+    <string name="daily_light_on">On: iOS draws its glass and blurs solid (Reduce Transparency), for a smoother interface and less heat (after the next start of iOS)</string>
+    <string name="daily_light_off">Off: iOS\'s full glass and blur effects</string>
+    <string name="daily_hz60">Battery saver: 60 Hz</string>
+    <string name="daily_hz60_on">On: iOS draws at 60 frames a second at most, for less heat and longer battery (after the next start of iOS)</string>
+    <string name="daily_hz60_off">Off: iOS draws at the screen\'s fastest rate</string>
+    <string name="daily_ios_calls">Calls on the iOS screen</string>
+    <string name="daily_ios_calls_on">iOS\'s own call screen, Recents and Contacts (experimental, after the next start of iOS)</string>
+    <string name="daily_ios_calls_off">Off: calls show on the Daily OS call screen</string>
+
+    <!-- Phone calls through Android's telephony (DialerActivity, CallActivity, CallService). -->
+    <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_ongoing">Ongoing calls</string>
+    <string name="call_unknown">Unknown</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_ongoing">Call in progress</string>
+    <string name="call_calling">Calling…</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_on_hold">On hold</string>
+    <string name="call_on_hold_other">On hold: %1$s (tap to switch)</string>
+    <string name="call_other">Also on the line: %1$s</string>
+    <string name="call_choose_sim">Choose a SIM for this call</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_end">End</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_keypad">Keypad</string>
+    <string name="call_hide_keypad">Hide keypad</string>
+    <string name="call_speaker">Speaker</string>
+    <string name="call_bluetooth">Bluetooth</string>
+    <string name="call_hold">Hold</string>
+    <string name="call_add">Add call</string>
+    <string name="call_call">Call</string>
+    <string name="call_recents">Recents</string>
+    <string name="call_contacts">Contacts</string>
+    <string name="call_search">Search contacts</string>
+    <string name="call_missed">Missed</string>
+    <string name="call_outgoing">Outgoing</string>
+    <string name="call_incoming_log">Incoming</string>
+    <string name="call_declined">Declined</string>
+    <string name="call_failed">The call could not be placed</string>
+    <string name="call_make_default">Make Daily OS the phone app, so calls open here</string>
+
+    <!-- The top island (Island, MediaListener). -->
+    <string name="daily_island">Top island</string>
+    <string name="daily_island_on">On: calls, music, charging and recording show in a pill around the camera</string>
+    <string name="daily_island_access">Island: calls and music</string>
+    <string name="daily_island_access_detail">Calls: %1$s · Music: %2$s. Tap to allow</string>
+    <string name="daily_yes">allowed</string>
+    <string name="daily_no">not allowed</string>
+    <string name="island_call">Call</string>
+    <string name="island_incoming">Incoming call</string>
+    <string name="island_ringing">Ringing</string>
+    <string name="island_recording">Recording video</string>
+    <string name="island_charging">Charging</string>
+    <string name="island_percent">%1$d%%</string>
+
+    <!-- Face unlock (FaceLock). -->
+    <string name="daily_lock">Face unlock</string>
+    <string name="daily_lock_on">On: Daily OS asks for your face or the phone\'s PIN when you come back</string>
+    <string name="daily_lock_no_screen_lock">Set a screen lock (PIN, pattern or password) in Android\'s settings first</string>
+    <string name="daily_ios_face_id">Face ID on iOS\'s lock screen (experimental)</string>
+    <string name="daily_ios_face_id_on">On: iOS\'s own lock screen shows, and your face or the phone\'s PIN puts it away. Tap the screen to try again (after the next start of iOS)</string>
+    <string name="daily_lock_after">Lock</string>
+    <string name="daily_lock_after_0">Every time you leave, and when the screen turns off</string>
+    <string name="daily_lock_after_1">After 1 minute away, or when the screen turns off</string>
+    <string name="daily_lock_after_5">After 5 minutes away, or when the screen turns off</string>
+    <string name="lock_title">Daily OS is locked</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_prompt">Unlock Daily OS</string>
+    <string name="lock_prompt_detail">Use your face or the phone\'s PIN</string>
+    <!-- The 4K 60 video recorder (RecorderActivity). -->
+    <string name="rec_title">4K 60 video</string>
+    <string name="rec_title_detail">Record with the phone\'s camera at up to 4K and 60 frames a second, into the gallery</string>
+    <string name="rec_4k">4K</string>
+    <string name="rec_hd">HD</string>
+    <string name="rec_fps">%1$d fps</string>
+    <string name="rec_start">Start recording</string>
+    <string name="rec_stop">Stop recording</string>
+    <string name="rec_need_camera">Allow the camera and microphone to record</string>
+    <string name="rec_no_camera">No rear camera that records video</string>
+    <string name="rec_failed">Recording failed: %1$s</string>
+    <string name="rec_fallback">That was too much for the phone: recording at %1$s</string>
+    <string name="rec_camera_lost">The camera was taken by another app</string>
+    <string name="rec_no_sound">Without sound: the microphone is not allowed</string>
+    <string name="rec_saved">Saved in the gallery, Daily OS</string>
+    <string name="rec_saved_file">Saved: %1$s</string>
     <string name="diag_title">Boot and display diagnostics</string>
     <string name="diag_none">No local boot recorded in this app session.</string>
     <string name="diag_ended">Ended</string>

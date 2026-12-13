@@ -47,6 +47,7 @@ final class GuestFiles {
         copy(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
         copy(c, "assets/daemons/", new File(root, "usr/libexec"));
         daemonJobs(c, root);
+        statusBar(c, root);
         shallowFramebuffer(root);
         timeZone(root, device);
         registry(c, root);
@@ -54,8 +55,16 @@ final class GuestFiles {
     }
 
     private static void camera(Context c, File root) {
-        File staging = new File(c.getFilesDir(), "camera-provider");
-        if (copy(c, "assets/camera/", staging) == 0) return;
+        // With "iOS camera at 60 fps" on (Daily.camera60), Daily OS's own provider, built on
+        // Linux (scripts/build-camera-linux.sh), and its additions to the profile (CameraProfile).
+        boolean daily = Daily.camera60(c);
+        File staging = new File(c.getFilesDir(), daily ? "camera-provider-daily" : "camera-provider");
+        if (copy(c, daily ? "assets/camera-daily/" : "assets/camera/", staging) == 0) {
+            if (!daily) return;
+            daily = false;
+            staging = new File(c.getFilesDir(), "camera-provider");
+            if (copy(c, "assets/camera/", staging) == 0) return;
+        }
         try {
             org.json.JSONObject lenses = CameraLink.capabilities(c);
             File inventory = new File(c.getFilesDir(), "camera-capabilities.json");
@@ -78,6 +87,7 @@ final class GuestFiles {
                 p.destroyForcibly();
                 Log.w(TAG, "Camera preparation timed out");
             } else if (p.exitValue() != 0) Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
+            else if (daily) CameraProfile.daily(root, CameraLink.ultraWide(c) != null);
         } catch (IOException | android.hardware.camera2.CameraAccessException | org.json.JSONException | SecurityException e) {
             Log.w(TAG, "Cannot prepare camera", e);
         } catch (InterruptedException e) {
@@ -251,5 +261,239 @@ final class GuestFiles {
         try (InputStream in = new FileInputStream(f)) {
             return readAll(in);
         }
+    }
+
+    private static final String STATUSD_JOB = "/System/Library/LaunchDaemons/dev.idroid.statusd.plist",
+            CALLS_JOB = "/System/Library/LaunchDaemons/dev.idroid.calls.plist",
+            CALLSERVICESD = "com.apple.telephonyutilities.callservicesd";
+
+    /**
+     * This project's optional launchd jobs, after fwprep's own: the status bar daemon
+     * (guest/statusd) and the calls' bridge (guest/calls) with iOS's own call service
+     * (callservicesd, which fwprep turns off and the bridge needs). Each is in the job cache
+     * where its binary is and its setting is on, out of it otherwise. Run before every boot,
+     * after `fwprep job`, so that it holds over a firmware install that replaces the cache and
+     * over fwprep's own lists.
+     */
+    @SuppressWarnings("unchecked")
+    static void statusBar(Context c, File root) {
+        File cache = new File(root, "System/Library/xpc/launchd.plist");
+        if (!cache.isFile()) return;
+        boolean bar = Daily.statusBar(c) && new File(root, "usr/libexec/idroid-statusd").isFile();
+        boolean calls = Daily.iosCalls(c) && new File(root, "usr/libexec/idroid-calls").isFile();
+        boolean faceId = Daily.iosFaceId(c) && new File(root, FACE_ID_LIB.substring(1)).isFile();
+        lockScreen(root, faceId);
+        try {
+            Object doc = Bplist.read(readAll(cache));
+            if (!(doc instanceof java.util.Map)) return;
+            java.util.Map<String, Object> top = (java.util.Map<String, Object>) doc;
+            Object lds = top.get("LaunchDaemons");
+            if (!(lds instanceof java.util.Map)) return;
+            java.util.Map<String, Object> jobs = (java.util.Map<String, Object>) lds;
+            boolean changed = put(jobs, STATUSD_JOB, bar ? job("dev.idroid.statusd", "/usr/libexec/idroid-statusd") : null);
+            changed |= put(jobs, CALLS_JOB, calls ? job("dev.idroid.calls", "/usr/libexec/idroid-calls") : null);
+            changed |= callService(top, new File(cache.getPath() + ".orig"), calls);
+            changed |= faceIdLibrary(top, faceId);
+            if (changed) {
+                File fresh = new File(cache.getPath() + ".new");
+                try (OutputStream out = new FileOutputStream(fresh)) {
+                    out.write(Bplist.write(doc));
+                }
+                fresh.setReadable(true, false);
+                if (!fresh.renameTo(cache)) throw new IOException("cannot put " + cache + " in place");
+            }
+            if (calls) enableCallService(root);
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "cannot register iDroid's optional daemons", e);
+        }
+        if (calls) installCallsApp(c, root);
+    }
+
+    private static final String FACE_ID_LIB = "/usr/libexec/idroid-faceid.dylib", SPRINGBOARD = "com.apple.SpringBoard";
+
+    /**
+     * Face ID's library (guest/faceid) in SpringBoard: DYLD_INSERT_LIBRARIES in the
+     * EnvironmentVariables of SpringBoard's job while Face ID on iOS's lock screen is on, and
+     * out of them otherwise (the rest of the job as the firmware has it).
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean faceIdLibrary(java.util.Map<String, Object> top, boolean on) {
+        boolean changed = false;
+        for (Object group : top.values()) {
+            if (!(group instanceof java.util.Map)) continue;
+            for (Object j : ((java.util.Map<String, Object>) group).values()) {
+                if (!(j instanceof java.util.Map) || !SPRINGBOARD.equals(((java.util.Map<?, ?>) j).get("Label"))) continue;
+                java.util.Map<String, Object> job = (java.util.Map<String, Object>) j;
+                Object e = job.get("EnvironmentVariables");
+                java.util.Map<String, Object> env = e instanceof java.util.Map ? (java.util.Map<String, Object>) e : null;
+                if (on) {
+                    if (env == null) job.put("EnvironmentVariables", env = new java.util.LinkedHashMap<>());
+                    if (!FACE_ID_LIB.equals(env.get("DYLD_INSERT_LIBRARIES"))) {
+                        env.put("DYLD_INSERT_LIBRARIES", FACE_ID_LIB);
+                        changed = true;
+                    }
+                } else if (env != null && FACE_ID_LIB.equals(env.get("DYLD_INSERT_LIBRARIES"))) {
+                    env.remove("DYLD_INSERT_LIBRARIES");
+                    if (env.isEmpty()) job.remove("EnvironmentVariables");
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * iOS's lock screen: `fwprep data` turns it off with SpringBoard's SBDontLockEver, a
+     * managed preference of the user. With Face ID on iOS's lock screen that file goes, so the
+     * lock screen is there; without it, it is written back as fwprep writes it.
+     */
+    private static void lockScreen(File root, boolean on) {
+        File f = new File(root, "private/var/Managed Preferences/mobile/com.apple.springboard.plist");
+        try {
+            if (on) {
+                if (f.exists() && !f.delete()) throw new IOException("cannot remove " + f);
+                return;
+            }
+            if (f.exists() || !f.getParentFile().isDirectory()) return;
+            String plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    + "<plist version=\"1.0\">\n<dict>\n\t<key>SBDontLockEver</key>\n\t<true/>\n</dict>\n</plist>\n";
+            File fresh = new File(f.getPath() + ".new");
+            try (OutputStream out = new FileOutputStream(fresh)) {
+                out.write(plist.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            fresh.setReadable(true, false);
+            if (!fresh.renameTo(f)) throw new IOException("cannot put " + f + " in place");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot set iOS's lock screen", e);
+        }
+    }
+
+    /**
+     * Daily OS's lighter graphics: Reduce Transparency, set as a managed preference of the
+     * user's (read where iOS reads its own Accessibility setting), so glass and blurs are drawn
+     * solid. Turned off, the file goes and iOS's own setting is back.
+     */
+    private static void lightGraphics(File root, boolean on) {
+        File f = new File(root, "private/var/Managed Preferences/mobile/com.apple.Accessibility.plist");
+        try {
+            if (!on) {
+                if (f.exists() && !f.delete()) throw new IOException("cannot remove " + f);
+                return;
+            }
+            if (!f.getParentFile().isDirectory()) return;
+            String plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    + "<plist version=\"1.0\">\n<dict>\n\t<key>EnhancedBackgroundContrastEnabled</key>\n\t<true/>\n</dict>\n</plist>\n";
+            File fresh = new File(f.getPath() + ".new");
+            try (OutputStream out = new FileOutputStream(fresh)) {
+                out.write(plist.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            fresh.setReadable(true, false);
+            if (!fresh.renameTo(f)) throw new IOException("cannot put " + f + " in place");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot set iOS's lighter graphics", e);
+        }
+    }
+
+    /** A daemon of this project's: run as mobile, again only after a failure (an exit of 0 is final). */
+    private static java.util.Map<String, Object> job(String label, String program) {
+        java.util.Map<String, Object> job = new java.util.LinkedHashMap<>();
+        job.put("Label", label);
+        job.put("ProgramArguments", new java.util.ArrayList<Object>(Arrays.asList(program)));
+        job.put("UserName", "mobile");
+        job.put("RunAtLoad", Boolean.TRUE);
+        java.util.Map<String, Object> keep = new java.util.LinkedHashMap<>();
+        keep.put("SuccessfulExit", Boolean.FALSE);
+        job.put("KeepAlive", keep);
+        job.put("ProcessType", "Background");
+        return job;
+    }
+
+    /** `job` (null: none) at `key`; whether that changed anything. */
+    private static boolean put(java.util.Map<String, Object> jobs, String key, Object job) {
+        if (job == null) return jobs.remove(key) != null;
+        if (job.equals(jobs.get(key))) return false;
+        jobs.put(key, job);
+        return true;
+    }
+
+    /**
+     * callservicesd's job, as the firmware's own cache has it (launchd.plist.orig, which
+     * fwprep keeps), in the live cache while the calls' bridge is on; out of it otherwise.
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean callService(java.util.Map<String, Object> top, File orig, boolean on) throws IOException {
+        boolean changed = false;
+        if (!on) {
+            for (Object group : top.values())
+                if (group instanceof java.util.Map)
+                    for (java.util.Iterator<Object> it = ((java.util.Map<String, Object>) group).values().iterator(); it.hasNext(); ) {
+                        Object j = it.next();
+                        if (j instanceof java.util.Map && CALLSERVICESD.equals(((java.util.Map<?, ?>) j).get("Label"))) {
+                            it.remove();
+                            changed = true;
+                        }
+                    }
+            return changed;
+        }
+        if (!orig.isFile()) return false;
+        Object o = Bplist.read(readAll(orig));
+        if (!(o instanceof java.util.Map)) return false;
+        for (java.util.Map.Entry<String, Object> g : ((java.util.Map<String, Object>) o).entrySet()) {
+            if (!(g.getValue() instanceof java.util.Map)) continue;
+            for (java.util.Map.Entry<String, Object> j : ((java.util.Map<String, Object>) g.getValue()).entrySet()) {
+                if (!(j.getValue() instanceof java.util.Map) || !CALLSERVICESD.equals(((java.util.Map<?, ?>) j.getValue()).get("Label"))) continue;
+                Object live = top.get(g.getKey());
+                if (!(live instanceof java.util.Map)) {
+                    live = new java.util.LinkedHashMap<String, Object>();
+                    top.put(g.getKey(), live);
+                }
+                changed |= put((java.util.Map<String, Object>) live, j.getKey(), j.getValue());
+            }
+        }
+        if (!changed && !(top.get("LaunchDaemons") instanceof java.util.Map))
+            Log.w(TAG, "the firmware's job cache has no " + CALLSERVICESD);
+        return changed;
+    }
+
+    /** callservicesd out of launchd's list of disabled jobs (fwprep puts it there at every boot). */
+    private static void enableCallService(File root) throws IOException {
+        File f = new File(root, "private/var/db/com.apple.xpc.launchd/disabled.plist");
+        if (!f.isFile()) return;
+        String xml = new String(readAll(f), java.nio.charset.StandardCharsets.UTF_8);
+        String out = xml.replaceAll("\\s*<key>" + java.util.regex.Pattern.quote(CALLSERVICESD) + "</key>\\s*<(true|false)/>", "");
+        if (out.equals(xml)) return;
+        File fresh = new File(f.getPath() + ".new");
+        try (OutputStream o = new FileOutputStream(fresh)) {
+            o.write(out.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        fresh.setReadable(true, false);
+        if (!fresh.renameTo(f)) throw new IOException("cannot put " + f + " in place");
+    }
+
+    /**
+     * DailyCalls.app (guest/calls/app.m), the hidden app the bridge is signed as and that iOS's
+     * Recents and Contacts open to call: through the installer daemon's inbox (Installer), once
+     * for each build of the package.
+     */
+    @SuppressWarnings("deprecation")
+    private static void installCallsApp(Context c, File root) {
+        long build;
+        try {
+            build = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode;  // API 26: no getLongVersionCode
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return;
+        }
+        android.content.SharedPreferences p = c.getSharedPreferences("daily", Context.MODE_PRIVATE);
+        if (p.getLong("calls-app-build", -1) == build) return;
+        File inbox = new File(root, "private/var/mobile/Media/iDroidInbox");
+        File part = new File(inbox, "dailycalls-" + build + ".part");
+        if (copy(c, "assets/calls/", new File(part, "Payload")) == 0) return;
+        if (!part.renameTo(new File(inbox, "dailycalls-" + build))) {
+            Log.w(TAG, "cannot hand DailyCalls.app to the installer");
+            return;
+        }
+        p.edit().putLong("calls-app-build", build).apply();
     }
 }

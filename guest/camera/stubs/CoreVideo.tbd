@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-camera-linux.sh: the install name and only the symbols
+# guest/camera uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/System/Library/Frameworks/CoreVideo.framework/CoreVideo'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ _CVBufferSetAttachment, _CVPixelBufferGetBaseAddressOfPlane, _CVPixelBufferGetBytesPerRowOfPlane, _CVPixelBufferGetHeight, _CVPixelBufferGetHeightOfPlane, _CVPixelBufferGetPixelFormatType, _CVPixelBufferGetPlaneCount, _CVPixelBufferGetWidth, _CVPixelBufferGetWidthOfPlane, _CVPixelBufferLockBaseAddress, _CVPixelBufferPoolCreate, _CVPixelBufferPoolCreatePixelBuffer, _CVPixelBufferPoolRelease, _CVPixelBufferRelease, _CVPixelBufferUnlockBaseAddress, _kCVImageBufferYCbCrMatrixKey, _kCVImageBufferYCbCrMatrix_ITU_R_601_4, _kCVPixelBufferHeightKey, _kCVPixelBufferIOSurfacePropertiesKey, _kCVPixelBufferPixelFormatTypeKey, _kCVPixelBufferWidthKey ]
+...

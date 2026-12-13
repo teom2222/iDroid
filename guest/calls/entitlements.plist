@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What idroid-calls (signed as DailyCalls.app's identifier) asks of callservicesd and the
+     audio session. ikernel serves these from the signature (kernel/codesign.cpp) and verifies
+     nothing; the names are a best reading, unverified on iOS 27. -->
+<plist version="1.0">
+<dict>
+  <key>application-identifier</key><string>dev.idroid.dailycalls</string>
+  <key>platform-application</key><true/>
+  <key>com.apple.private.security.no-sandbox</key><true/>
+  <key>com.apple.callkit.private-provider-api</key><true/>
+  <key>com.apple.private.callkit</key><true/>
+  <key>com.apple.developer.pushkit.unrestricted-voip</key><true/>
+</dict>
+</plist>

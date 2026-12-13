@@ -1,0 +1,12 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-calls-linux.sh: the install name and only the symbols
+# guest/calls uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/usr/lib/libobjc.A.dylib'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ __objc_empty_cache, _objc_alloc_init, _objc_alloc, _objc_autorelease, _objc_getClass, _objc_msgSend, _objc_release, _objc_retain ]
+    objc-classes: [ NSObject ]
+...

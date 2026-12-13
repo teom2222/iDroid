@@ -108,7 +108,7 @@ public final class SetupActivity extends Activity {
         else if (DownloadService.running()) step = Step.FIRMWARE;
         else if (Kernel.hasFirmware(this) && Setup.phantom(this) == Setup.Phantom.ON) step = Step.BACKGROUND;
         else if (Setup.needsMacGuide(this)) step = Step.FIRST_BOOT;
-        UpdateCheck.onLaunch(this);  // a newer release on GitHub: offered in a dialog
+        UpdateCheck.onLaunch(this);  // a newer Daily OS release on GitHub: offered in a dialog
     }
 
     @Override

@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-camera-linux.sh: the install name and only the symbols
+# guest/camera uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ __Block_object_assign, __Block_object_dispose, __NSConcreteStackBlock, ___error, ___stderrp, _clock_gettime, _close, _dispatch_async, _dispatch_get_global_queue, _fcntl, _fprintf, _free, _malloc, _memcpy, _open, _perror, _poll, _pthread_cond_broadcast, _pthread_cond_destroy, _pthread_cond_init, _pthread_cond_wait, _pthread_equal, _pthread_mutex_destroy, _pthread_mutex_init, _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_self, _read, _send, _shutdown, _write ]
+...

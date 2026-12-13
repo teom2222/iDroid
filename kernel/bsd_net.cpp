@@ -37,6 +37,7 @@
 #include "shm.h"
 #include "trap.h"
 #include "vm.h"
+#include "wifi.h"
 
 namespace idroid { extern char g_exe_path[1024]; }
 
@@ -676,9 +677,10 @@ Sys open_socket(int domain, int type, int protocol) {
     return host(fd);
   }
   if (domain == 17) return open_route_socket(type);  // Darwin PF_ROUTE
-  // PF_SYSTEM: configd needs an event socket even when no events arrive.
+  // PF_SYSTEM SYSPROTO_EVENT: a datagram socketpair carrying Darwin 802.11 and
+  // data-link kernel events to wifid and configd.
   if (domain == 32 && protocol == 1) {
-    int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    int fd = wifi::open_kev_socket();
     if (fd >= 0) set_inert_ctl(fd, false);
     return host(fd);
   }
@@ -1334,101 +1336,9 @@ bool net_route_fd(int fd) {
          !memcmp(&local, &peer, len);
 }
 
-// A network-v4 file can outlive its publisher, e.g. a standalone guest
-// running against the app root. Check even when inotify is available.
-void necp_route_tick() {
-  if (!g_has_necp) return;
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  if (have_clients()) refresh_route();
-  else stop_unused_route_watch();
-}
-
-// Called by the epoll thread, independently of any guest call on the descriptor.
-void necp_route_event() {
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  if (g_route_source < 0) return;  // last client already closed
-  alignas(inotify_event) char buf[4096];
-  ssize_t n = read(g_route_source, buf, sizeof buf);
-  for (ssize_t pos = 0; pos < n;) {
-    const auto* e = reinterpret_cast<const inotify_event*>(buf + pos);
-    if ((e->mask & IN_Q_OVERFLOW) || (e->len && !strcmp(e->name, "network-v4"))) {
-      refresh_route();
-      break;
-    }
-    pos += sizeof(*e) + e->len;
-  }
-}
-
 void net_fd_closed(int fd) {
   set_inert_ctl(fd, false);
-  if (!g_has_necp) return;
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  if (fd == g_route_source) {
-    g_route_source = -1;
-    start_route_watch();
-    return;
-  }
-  auto* desc = necp_descriptor(fd);
-  if (!desc) return;
-  std::erase(desc->fds, fd);
-  if (desc->fds.empty()) {
-    std::erase_if(g_necp, [](const auto& d) { return d.fds.empty(); });
-    stop_unused_route_watch();
-    g_has_necp = !g_necp.empty();
-  }
-}
-
-void necp_duplicated(int from, int to, bool clofork, bool fileport) {
-  if (!g_has_necp || from == to) return;
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  if (auto* desc = necp_descriptor(from)) desc->fds.push_back({to, clofork, fileport});
-}
-
-// Darwin's FD_CLOFORK (sys/fcntl.h) has no Linux fcntl counterpart.
-int necp_clofork(int fd, int flags) {
-  if (!g_has_necp) return 0;
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  for (auto& desc : g_necp) {
-    for (auto& f : desc.fds) {
-      if (f.number != fd) continue;
-      if (flags >= 0) f.clofork = flags & 2;
-      return f.clofork ? 2 : 0;
-    }
-  }
-  return 0;
-}
-
-void necp_before_fork() { g_necp_lock.lock(); }
-void necp_after_fork() { g_necp_lock.unlock(); }
-
-// XNU necp_open sets FP_CLOFORK and FP_CLOEXEC. A plain duplicate clears
-// both. Apply CLOFORK before spawn file actions, CLOEXEC after them.
-void necp_reset(NecpReset how) {
-  if (!g_has_necp) return;
-  std::lock_guard<std::mutex> lock(g_necp_lock);
-  if (g_route_source >= 0) close(g_route_source);
-  g_route_source = -1;
-  // Keep these numbers occupied until any surviving clients have their new
-  // watch and epoll. Otherwise a just-closed fd still looks open to the child.
-  std::vector<int> closing;
-  for (auto& desc : g_necp) {
-    std::erase_if(desc.fds, [&](const auto& f) {
-      // fileport owns its private duplicate across exec and has already closed
-      // it in a forked child. Only remove the child's bookkeeping here.
-      if (f.fileport) return how != NecpReset::Exec;
-      bool drop = how == NecpReset::Exec ? (fcntl(f.number, F_GETFD) & FD_CLOEXEC) : f.clofork;
-      if (!drop) return false;
-      closing.push_back(f.number);
-      return true;
-    });
-  }
-  std::erase_if(g_necp, [](const auto& d) { return d.fds.empty(); });
-  g_has_necp = !g_necp.empty();
-  if (how != NecpReset::Spawn && have_clients()) {
-    start_route_watch();
-    refresh_route();
-  }
-  for (int fd : closing) close(fd);
+  wifi::on_fd_closed(fd);
 }
 
 // A private loopback socket's name goes when its last descriptor does (in any process: a

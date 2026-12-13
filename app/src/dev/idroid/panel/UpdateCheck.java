@@ -31,7 +31,9 @@ import java.util.Locale;
  * browser: Android installs it over this one (same signing key).
  */
 final class UpdateCheck {
-    static final String REPO = "tiann/iDroid";
+    // Daily OS's releases, on the fork it is built from: a release's DailyOS-*.apk is signed
+    // with the same key as this one, so Android installs it over this one and iOS's files stay.
+    static final String REPO = "Log1nYT/iDroid";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     private static final String PREFS = "update", SKIPPED = "skipped", LATER = "later-version", LATER_UNTIL = "later-until";
     private static final long LATER_FOR = 24 * 3600 * 1000L;
@@ -169,7 +171,7 @@ final class UpdateCheck {
         h.setConnectTimeout(10_000);
         h.setReadTimeout(15_000);
         h.setRequestProperty("Accept", "application/vnd.github+json");
-        h.setRequestProperty("User-Agent", "iDroid/" + current);
+        h.setRequestProperty("User-Agent", "DailyOS/" + current);
         try {
             int code = h.getResponseCode();
             if (code != 200) throw new java.io.IOException("HTTP " + code);
@@ -180,7 +182,8 @@ final class UpdateCheck {
             JSONArray assets = j.optJSONArray("assets");
             for (int i = 0; assets != null && i < assets.length(); i++) {
                 JSONObject asset = assets.getJSONObject(i);
-                if (asset.optString("name").toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                String file = asset.optString("name").toLowerCase(Locale.ROOT);
+                if (file.startsWith("dailyos") && file.endsWith(".apk")) {
                     download = asset.optString("browser_download_url", page);
                     break;
                 }

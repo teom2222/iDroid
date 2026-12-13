@@ -34,6 +34,8 @@ public final class MainActivity extends Activity {
     private float sentVolume = -1;   // what the phone last told iOS
     private volatile long guestAt;   // when iOS's last came
     private PanelView panel;
+    private FaceLock faceLock;  // face unlock's cover over everything (Daily)
+    private Island island;  // the top island over iOS's screen (Daily); none on a watch
     private GuestQuickActions quickActions;
     private HomeReady homeReady;
     private Kernel.EndListener end;  // Kernel.onEnd while this activity is the one
@@ -78,21 +80,7 @@ public final class MainActivity extends Activity {
         }
         BatteryLink.start(this);  // the phone's battery, for the iOS running here
         TorchLink.start(this);    // the phone's camera LED, for the iOS running here
-        // Power Off in iOS: the system is off, and so is this window (the next start boots it).
-        // Restart: it boots again, and the activity is made again for the new system's links.
-        end = restart -> {
-            if (!restart) {
-                runOnUiThread(this::finishAndRemoveTask);
-                return;
-            }
-            android.content.Context app = getApplicationContext();
-            Kernel.boot(app);
-            runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) recreate();
-            });
-        };
-        Kernel.onEnd = end;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // The screen's sleep: Android's own timer unless the settings keep it on (onResume).
         // The whole screen, under the system bars and around a camera cutout, as the
         // phone's own panel goes around its.
         if (Build.VERSION.SDK_INT >= 28) configureDisplayCutout();
@@ -110,13 +98,18 @@ public final class MainActivity extends Activity {
         link = new PanelLink(panel, this);
         panel.setLink(link);
         if (device.ios()) homeReady = new HomeReady(this, panel);
-        if (watch) setContentView(withWatchCase(panel));
-        else if (mac) setContentView(withMacControls(panel));
-        else if (device == Device.PAD) setContentView(panel.withZoomButton());
+        // Daily OS: the panel under the top island and face unlock's cover.
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        if (watch) root.addView(withWatchCase(panel));
+        else if (mac) root.addView(withMacControls(panel));
+        else if (device == Device.PAD) root.addView(panel.withZoomButton());
         else {
-            setContentView(Build.VERSION.SDK_INT >= 30 ? aboveNavigationBar(panel) : panel);
+            root.addView(panel);
             if (hasPip(this)) panel.onLayout(this::updatePip);
         }
+        if (!watch && !mac) root.addView(island = new Island(this, true));
+        root.addView(faceLock = new FaceLock(this));
+        setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
         if (Build.VERSION.SDK_INT >= 34) followBackGestures();
@@ -125,15 +118,78 @@ public final class MainActivity extends Activity {
         if (savedInstanceState == null) Installer.handle(this, getIntent());  // IPA files (InstallActivity)
         if (device == Device.PHONE) quickActions = new GuestQuickActions(this);
         if (savedInstanceState == null) handleQuickActions(getIntent());
-        UpdateCheck.onLaunch(this);  // a newer release on GitHub: offered in a dialog
+        UpdateCheck.onLaunch(this);  // a newer Daily OS release on GitHub: offered in a dialog
+        askForNotifications();
     }
+
+    /** Whether the activity is on the screen, from its resume to its stop (a Home press pauses it first). */
+    private boolean inFront;
 
     @Override
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         if (hasWindowFocus()) GuestClipboard.onPanelFocus(this);
+        // Android's Home (its gesture or button) with this app as the Home screen (Daily): iOS's
+        // Home when iOS was already on the screen, as a launcher's Home goes to its first page;
+        // from another app it only brings iOS back, as it was.
+        if (android.content.Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(android.content.Intent.CATEGORY_HOME)) {
+            if (inFront && panel.showsIos() && !faceLock.locked()) {
+                link.key(PanelLink.USAGE_HOME, true);
+                link.key(PanelLink.USAGE_HOME, false);
+            }
+            return;
+        }
         Installer.handle(this, intent);
         handleQuickActions(intent);
+    }
+
+    /**
+     * Android 13 shows a foreground service's notification only with this permission, and the
+     * service (IosService) is what keeps iOS alive in the background: asked for once.
+     */
+    private void askForNotifications() {
+        if (askForLocation()) return;  // one question at a time; the rest at the next start
+        if (askForPhoneState()) return;
+        if (Build.VERSION.SDK_INT < 33 || !Daily.background(this)) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return;
+        android.content.SharedPreferences p = getSharedPreferences("daily", MODE_PRIVATE);
+        if (p.getBoolean("asked-notifications", false)) return;
+        p.edit().putBoolean("asked-notifications", true).apply();
+        requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 72);
+    }
+
+    /**
+     * The names of Wi-Fi networks around (iOS's Wi-Fi list) and the joined network's name:
+     * Android shows them only to an app with location access. Asked once, first.
+     */
+    private boolean askForLocation() {
+        if (!Daily.wifi(this)) return false;
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return false;
+        android.content.SharedPreferences p = getSharedPreferences("daily", MODE_PRIVATE);
+        if (p.getBoolean("asked-location", false)) return false;
+        p.edit().putBoolean("asked-location", true).apply();
+        requestPermissions(new String[] {android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION}, 74);
+        return true;
+    }
+
+    /** The mobile network's badge (LTE, 5G) and a connected headset for iOS's status bar: asked once. */
+    private boolean askForPhoneState() {
+        if (!Daily.statusBar(this)) return false;
+        android.content.SharedPreferences p = getSharedPreferences("daily", MODE_PRIVATE);
+        if (p.getBoolean("asked-phone-state", false)) return false;
+        java.util.List<String> want = new java.util.ArrayList<>();
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            want.add(android.Manifest.permission.READ_PHONE_STATE);
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            want.add("android.permission.BLUETOOTH_CONNECT");
+        if (want.isEmpty()) return false;
+        p.edit().putBoolean("asked-phone-state", true).apply();
+        requestPermissions(want.toArray(new String[0]), 73);
+        return true;
     }
 
     private void handleQuickActions(android.content.Intent intent) {
@@ -150,6 +206,7 @@ public final class MainActivity extends Activity {
             macControls.setKeyboardOpen(false);
             return;
         }
+        if (faceLock.locked()) return;  // nothing reaches iOS while locked (Daily)
         if (mac || !panel.showsIos()) {
             moveTaskToBack(true);
         } else {
@@ -168,6 +225,10 @@ public final class MainActivity extends Activity {
      * not known, so nothing is done rather than a Home that a swipe from the left did not ask for.
      */
     private void backUnseen() {
+        if (faceLock.locked()) {
+            moveTaskToBack(true);
+            return;
+        }
         if (mac || !panel.showsIos()) {
             backWithoutGesture();
             return;
@@ -205,9 +266,10 @@ public final class MainActivity extends Activity {
 
                     @Override
                     public void onBackStarted(BackEvent e) {
-                        // The left edge alone is iOS's; macOS uses Android back directly.
+                        // The left edge alone is iOS's; macOS uses Android back directly. From
+                        // the right, and from no edge (the button's), a back ends in backWithoutGesture.
                         fromLeft = !mac && e.getSwipeEdge() == BackEvent.EDGE_LEFT;
-                        following = fromLeft && panel.backStart(e.getTouchX(), e.getTouchY());
+                        following = fromLeft && !faceLock.locked() && panel.backStart(e.getTouchX(), e.getTouchY());
                     }
 
                     @Override
@@ -227,7 +289,7 @@ public final class MainActivity extends Activity {
                         following = fromLeft = false;
                         if (wasFollowing) panel.backEnd(true);
                         // One from the left that iOS did not take is no Home either.
-                        else if (!wasFromLeft || !panel.showsIos()) backWithoutGesture();
+                        else if (!wasFromLeft || !panel.showsIos() || faceLock.locked()) backWithoutGesture();
                     }
                 });
     }
@@ -247,6 +309,7 @@ public final class MainActivity extends Activity {
             if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) backUnseen();
             return true;
         }
+        if (faceLock.locked()) return super.dispatchKeyEvent(e);  // nothing reaches iOS while locked
         if (macControls != null && macControls.handleKeyEvent(e)) return true;
         int usage;
         switch (e.getKeyCode()) {
@@ -465,11 +528,30 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        inFront = true;
+        if (Daily.keepScreenOn(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         resumed = true;
         if (panel != null && !isInPictureInPictureMode()) openCameraLink();
         updatePip();
         WindowBrightness.apply(this);
         applyImmersiveMode();
+        pin();
+        faceLock.back();
+    }
+
+    /**
+     * Pins iOS to the screen where the settings say so (Daily.pinned), so that no swipe takes
+     * Android's Home or Recents. Android asks once each time whether to pin, and says how to
+     * unpin (holding Back and Recents, or a swipe up and hold): that is its to say, not ours.
+     */
+    private void pin() {
+        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+        boolean now = am != null && am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE;
+        try {
+            if (Daily.pinned(this) && !now) startLockTask();
+            else if (!Daily.pinned(this) && now) stopLockTask();
+        } catch (RuntimeException ignored) { }
     }
 
     @Override
@@ -550,7 +632,16 @@ public final class MainActivity extends Activity {
             int port = Kernel.panelPort;
             if (state != Kernel.State.FAILED && port > 0) {
                 startLink.start(port);
-                startSound.start(port + 1);
+                // The speaker's link is the background service's where it runs (IosService), so
+                // that iOS goes on being heard with the app in the background; else this one's.
+                boolean kept = state == Kernel.State.RUNNING && Daily.background(app) && IosService.start(app, port);
+                if (!kept) startSound.start(port + 1);
+                if (state == Kernel.State.RUNNING) {
+                    NetState.start(app, new java.io.File(app.getFilesDir(), "root"));
+                    Priorities.start(app);
+                    FaceIdLink.start(app, new java.io.File(app.getFilesDir(), "root"));
+                    CallLink.start(app, new java.io.File(app.getFilesDir(), "root"));
+                }
             }
             if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
             if (state == Kernel.State.FAILED)
@@ -573,6 +664,14 @@ public final class MainActivity extends Activity {
         android.content.IntentFilter ringer = new android.content.IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(ringerMode, ringer, android.content.Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(ringerMode, ringer);
+        startLink.ringer(audio.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL);
+        // With face unlock, Recents shows no picture of iOS.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Daily.faceLock(this) && !Daily.iosFaceId(this));
+        if (island != null) {
+            boolean on = Daily.island(this);
+            island.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (on) island.start();
+        }
     }
 
     /**
@@ -638,8 +737,15 @@ public final class MainActivity extends Activity {
     };
 
     @Override
+    protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == FaceLock.REQUEST) faceLock.result(result == RESULT_OK);
+    }
+
+    @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 74) WifiLink.locationChanged();
         if (request == CameraLink.REQUEST && camera != null)
             camera.permissionResult(results.length != 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
     }
@@ -669,6 +775,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        inFront = false;
+        faceLock.away();
+        if (island != null) island.stop();
         if (camera != null) { camera.close(); camera = null; }
         if (haptics != null) { haptics.close(); haptics = null; }
         volumeHandler.removeCallbacks(volumePoll);

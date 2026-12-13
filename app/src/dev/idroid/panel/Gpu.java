@@ -33,7 +33,7 @@ import java.util.zip.ZipFile;
 final class Gpu {
     private static final String TAG = "iDroid";
     /** The host's socket, in the abstract namespace: this app's processes alone may connect. */
-    private static final String SOCKET = "@dev.idroid.panel.gpu";
+    private static final String SOCKET = "@io.github.log1nyt.dailyos.gpu";
     /** The Metal bundle: the phone's, the watch's, and macOS's (Contents/MacOS layout). */
     private static final String BUNDLE = "assets/gpu/reims-graphics.bundle/";
     private static final String WATCH_BUNDLE = "assets/gpu-watch/reims-graphics.bundle/";
@@ -76,9 +76,12 @@ final class Gpu {
         }
 
         static TurnipMode current(Context c) {
-            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, SAFE.name());
+            // Daily OS: until a mode is chosen, compressed pictures where Daily's earlier switch
+            // left them on (Daily.gpuCompressed, on by default: fewer stalls on the Adreno 740).
+            TurnipMode fallback = Daily.gpuCompressed(c) ? UBWC_HINT : SAFE;
+            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, fallback.name());
             try { return valueOf(saved); }
-            catch (IllegalArgumentException e) { return SAFE; }
+            catch (IllegalArgumentException e) { return fallback; }
         }
 
         void save(Context c) {
@@ -399,7 +402,8 @@ final class Gpu {
         // Settings' 60 Hz limit lowers that rate, for this boot, the same way: the guest then
         // paces its frames at 60 Hz and PanelView asks the panel for its reported rate.
         float allowed = allowedRate(c, false);
-        if (capped60(c) && allowed > CAP_HZ) allowed = CAP_HZ;
+        // Daily OS's battery saver (Daily.hz60): at most 60 a second, for the whole session.
+        if (Daily.hz60(c) && allowed > 60) allowed = 60;
         if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));
         return o;
     }

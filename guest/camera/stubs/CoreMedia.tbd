@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-camera-linux.sh: the install name and only the symbols
+# guest/camera uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/System/Library/Frameworks/CoreMedia.framework/CoreMedia'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ _CMBaseObjectGetDerivedStorage, _CMClockGetHostTimeClock, _CMClockGetTime, _CMDerivedObjectCreate, _CMSampleBufferGetImageBuffer, _CMTimeAdd, _CMTimeMake, _CMVideoFormatDescriptionCreate, _kCMTimeInvalid ]
+...

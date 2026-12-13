@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What idroid-statusd asks of SpringBoard's SystemStatus server: to publish the
+     status-bar-overrides domain, as simctl's status_bar override does (guest/statusd/README.md).
+     ikernel serves these from the signature (kernel/codesign.cpp) and verifies nothing. -->
+<plist version="1.0">
+<dict>
+  <key>platform-application</key><true/>
+  <key>com.apple.private.security.no-sandbox</key><true/>
+  <key>com.apple.systemstatus.publisher.domains</key>
+  <array><string>status-bar-overrides</string></array>
+  <key>com.apple.systemstatus.domains</key>
+  <array><string>status-bar-overrides</string></array>
+  <key>com.apple.UIKit.status-bar-override-allow</key><true/>
+</dict>
+</plist>

@@ -1,0 +1,12 @@
+--- !tapi-tbd
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by hand for scripts/build-camera-linux.sh: the install name and only the symbols
+# guest/camera uses, so that ld64.lld can bind to them without Apple's SDK.
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/usr/lib/libobjc.A.dylib'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    symbols: [ __objc_empty_cache, _class_getInstanceMethod, _method_setImplementation, _objc_alloc_init, _objc_autoreleasePoolPop, _objc_autoreleasePoolPush, _objc_enumerationMutation, _objc_getAssociatedObject, _objc_msgSend, _objc_msgSendSuper2, _objc_release, _objc_retain, _objc_setAssociatedObject ]
+    objc-classes: [ NSObject ]
+...
