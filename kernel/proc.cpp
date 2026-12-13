@@ -95,6 +95,7 @@ struct Proc {
 struct Table {
   shm::Lock lock;
   std::atomic<uint32_t> events;  // bumped on every exec, fork and exit (EVFILT_PROC)
+  std::atomic<uint32_t> shutting_down;  // reboot(2) has begun to end the system
   void* slots[8];                // shared kernel objects other modules keep (by name below)
   int32_t next_pid;
   std::atomic<int32_t> mem_level;  // host memory pressure for every guest process (in the arena,
@@ -316,6 +317,7 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
     log_program(base ? base + 1 : path_buf);
   }
 
+  ILOG(kProc, "ikernel: pid %d starts %s", self().pid, path_buf);
   ILOG(kLoad, "exec %s: fd0 %s", path_buf, fcntl(0, F_GETFD) >= 0 ? "open" : "closed");
   iosurface::reset();
   gpu::reset();
@@ -374,7 +376,7 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
 
 void on_exit(int status) {
   if (!g) return;
-  if (self().pid == 1 || log_on(Log::kLoad))
+  if (self().pid == 1 || log_on(Log::kLoad) || log_on(Log::kProc))
     logf("ikernel: pid %d (%s) exits, status %#x", self().pid, self().path, status);
   {
     shm::Hold h(g->lock);
@@ -390,6 +392,31 @@ void on_exit(int status) {
   self().task_gone = true;
 }
 
+bool begin_shutdown() {
+  uint32_t none = 0;
+  return g->shutting_down.compare_exchange_strong(none, 1);
+}
+
+// As XNU's reboot ends what runs before it halts: nothing is left to release, so no process
+// is told (on_exit), they are killed. The first process (launchd's, slot 0, which nothing
+// reaps) goes last: the app takes the end of that ikernel process for the end of the system.
+void end_system() {
+  pid_t others[kMaxProcs];
+  pid_t first = -1;
+  int n = 0;
+  {
+    shm::Hold h(g->lock);
+    for (int k = 0; k < kMaxProcs; ++k) {
+      const Proc& p = g->procs[k];
+      if (!p.used || p.exited || p.host_pid <= 0 || k == g_self) continue;
+      if (k == 0) first = p.host_pid;
+      else others[n++] = p.host_pid;
+    }
+  }
+  for (int i = 0; i < n; ++i) ::kill(others[i], SIGKILL);
+  if (first > 0) ::kill(first, SIGKILL);
+  _exit(0);
+}
 // Host memory pressure as the guest's memorystatus level (kern.memorystatus_level,
 // memorystatus_get_level): XNU exposes available memory as a percentage of total memory
 // (0..100, falling as pressure rises; the base answered a constant 80). iOS sheds processes

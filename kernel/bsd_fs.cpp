@@ -329,7 +329,7 @@ void record_inode_path(int32_t fsid, uint64_t ino, const char* guest_path) {
 Sys do_getattrlist(const char* host_path, const char* guest_path, uint64_t alist, uint64_t buf,
                    uint64_t size, uint64_t options, int fd = -1) {
   uint32_t al[6];  // bitmapcount|reserved, common, vol, dir, file, fork
-  memcpy(al, gp<uint8_t>(alist), 24);
+  if (!copy_in(al, alist, 24)) return Sys::fail(d::EFAULT_);
   uint32_t common = al[1], vol = al[2], dir = al[3], file = al[4];
   ILOG(kTrap, "  getattrlist %s common %#x vol %#x dir %#x file %#x fork %#x opts %#llx size %llu", guest_path, common,
        vol, dir, file, al[5], (unsigned long long)options, (unsigned long long)size);
@@ -825,8 +825,9 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       Mount m = mount_of(gpath);
       if (strcmp(m.on, "/") == 0 && d::is_macos_sealed_guest_path(gpath))
         m.flags |= 0x1u | 0x40000000u;  // MNT_RDONLY | MNT_SNAPSHOT
-      fill_statfs(m, hp, gp<uint8_t>(a[1]));
-      *out = Sys::ok();
+      uint8_t sf[2168];
+      fill_statfs(m, hp, sf);
+      *out = copy_out(a[1], sf, sizeof sf) ? Sys::ok() : Sys::fail(d::EFAULT_);
       return true;
     }
     case B_getfsstat64: {
@@ -836,7 +837,9 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       int max = static_cast<int>(a[1] / 2168), k = 0;
       for (; k < n_mounts && k < max; ++k) {
         path::resolve(ms[k].on, true, hp);
-        fill_statfs(ms[k], hp, gp<uint8_t>(a[0] + k * 2168ull));
+        uint8_t sf[2168];
+        fill_statfs(ms[k], hp, sf);
+        if (!copy_out(a[0] + k * 2168ull, sf, sizeof sf)) { *out = Sys::fail(d::EFAULT_); return true; }
       }
       *out = Sys::ok(static_cast<uint64_t>(k));
       return true;
@@ -982,7 +985,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       struct timeval tv[2], *tp = nullptr;
       if (a[1]) {
         int64_t v[4];
-        memcpy(v, gp<uint8_t>(a[1]), 32);
+        if (!copy_in(v, a[1], 32)) { *out = Sys::fail(d::EFAULT_); return true; }
         tv[0] = {v[0], static_cast<suseconds_t>(v[1])};
         tv[1] = {v[2], static_cast<suseconds_t>(v[3])};
         tp = tv;
@@ -1050,8 +1053,10 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       // (struct pollfd*, nfds, timeout ms): the layout and the low event bits are Linux's.
       uint32_t nfds = static_cast<uint32_t>(a[1]);
       if (nfds > 4096) { *out = Sys::fail(d::EINVAL_); return true; }
-      struct pollfd* gfds = gp<struct pollfd>(a[0]);
-      std::vector<struct pollfd> fds(gfds, gfds + nfds);
+      // The array is copied in and back out, as XNU's poll does (EFAULT where it cannot be).
+      std::vector<struct pollfd> gfds(nfds);
+      if (nfds && !copy_in(gfds.data(), a[0], nfds * sizeof gfds[0])) { *out = Sys::fail(d::EFAULT_); return true; }
+      std::vector<struct pollfd> fds(gfds);
       for (auto& f : fds) f.events = static_cast<short>((f.events & 0x3f) | ((f.events & 0xc0) ? POLLIN : 0));
       int r = poll(fds.data(), nfds, static_cast<int>(a[2]));
       if (r < 0) { *out = Sys::fail(d::err(errno)); return true; }
@@ -1060,6 +1065,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         if ((ev & POLLIN) && (gfds[i].events & 0x40)) ev |= 0x40;  // POLLRDNORM
         gfds[i].revents = ev;
       }
+      if (nfds && !copy_out(a[0], gfds.data(), nfds * sizeof gfds[0])) { *out = Sys::fail(d::EFAULT_); return true; }
       *out = Sys::ok(static_cast<uint64_t>(r));
       return true;
     }
@@ -1069,8 +1075,16 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       int nd = static_cast<int>(a[0]);
       if (nd < 0 || nd > 4096) { *out = Sys::fail(d::EINVAL_); return true; }
       bool ps = n == B_pselect || n == B_pselect_nocancel;
-      uint8_t* sets[3] = {a[1] ? gp<uint8_t>(a[1]) : nullptr, a[2] ? gp<uint8_t>(a[2]) : nullptr,
-                          a[3] ? gp<uint8_t>(a[3]) : nullptr};
+      // Each set is copied in and back out whole (nd bits in 32-bit words), as XNU's select.
+      const size_t set_bytes = (static_cast<size_t>(nd) + 31) / 32 * 4;
+      std::vector<uint8_t> set_buf[3];
+      uint8_t* sets[3] = {};
+      for (int k = 0; k < 3; ++k) {
+        if (!a[1 + k]) continue;
+        set_buf[k].resize(set_bytes);
+        if (set_bytes && !copy_in(set_buf[k].data(), a[1 + k], set_bytes)) { *out = Sys::fail(d::EFAULT_); return true; }
+        sets[k] = set_buf[k].data();
+      }
       static const short kEv[3] = {POLLIN, POLLOUT, POLLPRI};
       std::vector<struct pollfd> fds;
       for (int fd = 0; fd < nd; ++fd) {
@@ -1082,17 +1096,18 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       int timeout = -1;
       if (a[4]) {
         int64_t sec;
-        memcpy(&sec, gp<uint8_t>(a[4]), 8);
+        if (!copy_in(&sec, a[4], 8)) { *out = Sys::fail(d::EFAULT_); return true; }
         int64_t sub = 0;
-        if (ps) memcpy(&sub, gp<uint8_t>(a[4]) + 8, 8);
-        else { int32_t us; memcpy(&us, gp<uint8_t>(a[4]) + 8, 4); sub = int64_t{us} * 1000; }
+        int32_t us;
+        if (ps ? !copy_in(&sub, a[4] + 8, 8) : !copy_in(&us, a[4] + 8, 4)) { *out = Sys::fail(d::EFAULT_); return true; }
+        if (!ps) sub = int64_t{us} * 1000;
         int64_t ms = sec * 1000 + (sub + 999999) / 1000000;
         timeout = ms > INT32_MAX ? INT32_MAX : static_cast<int>(ms);
       }
       int r = poll(fds.data(), fds.size(), timeout);
       if (r < 0) { *out = Sys::fail(d::err(errno)); return true; }
       for (int k = 0; k < 3; ++k)
-        if (sets[k]) memset(sets[k], 0, (static_cast<size_t>(nd) + 31) / 32 * 4);
+        if (sets[k]) memset(sets[k], 0, set_bytes);
       int ready = 0;
       for (auto& f : fds) {
         if (f.revents & POLLNVAL) { *out = Sys::fail(d::EBADF_); return true; }
@@ -1105,6 +1120,8 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
           }
         }
       }
+      for (int k = 0; k < 3; ++k)
+        if (sets[k] && set_bytes && !copy_out(a[1 + k], sets[k], set_bytes)) { *out = Sys::fail(d::EFAULT_); return true; }
       *out = Sys::ok(static_cast<uint64_t>(ready));
       return true;
     }
@@ -1306,7 +1323,13 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
           memset(rec + len, 0, adv - len);
           uint32_t l32 = static_cast<uint32_t>(adv);
           memcpy(rec, &l32, 4);
-          memcpy(gp<uint8_t>(a[2] + used), rec, adv);
+          if (!copy_out(a[2] + used, rec, adv)) {
+            // The entries already given stand, and the directory is left at the one that
+            // could not be: the batch the host read is not skipped.
+            lseek(dfd, pos, SEEK_SET);
+            *out = count ? Sys::ok(count) : Sys::fail(d::EFAULT_);
+            return true;
+          }
           used += adv;
           ++count;
           pos = de->d_off;
@@ -1422,12 +1445,14 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       *out = Sys::ok();
       return true;
     case B_getgroups:
-      if (a[0] && a[1]) { uint32_t g0 = proc::cred().egid; memcpy(gp<uint8_t>(a[1]), &g0, 4); }
+      if (a[0] && a[1]) {
+        uint32_t g0 = proc::cred().egid;
+        if (!copy_out(a[1], &g0, 4)) { *out = Sys::fail(d::EFAULT_); return true; }
+      }
       *out = Sys::ok(1);
       return true;
     case B_getlogin:
-      if (a[0] && a[1] >= 5) memcpy(gp<char>(a[0]), "root", 5);
-      *out = Sys::ok();
+      *out = a[0] && a[1] >= 5 && !copy_out(a[0], "root", 5) ? Sys::fail(d::EFAULT_) : Sys::ok();
       return true;
     case B_getpriority: *out = Sys::ok(0); return true;
     case B_setpriority: *out = Sys::ok(); return true;

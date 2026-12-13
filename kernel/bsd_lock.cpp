@@ -30,8 +30,7 @@ T* gp(uint64_t addr) { return reinterpret_cast<T*>(addr); }
 Sys do_fcntl_lock(int fd, int cmd, uint64_t arg) {
   // Darwin's struct flock: start, len, pid, type (1 read, 2 unlock, 3 write), whence.
   struct DFlock { int64_t start, len; int32_t pid; int16_t type, whence; } df;
-  if (!vm::range_in_guest(arg, sizeof df)) return Sys::fail(d::EFAULT_);
-  memcpy(&df, gp<uint8_t>(arg), sizeof df);
+  if (!copy_in(&df, arg, sizeof df)) return Sys::fail(d::EFAULT_);
   struct flock64 lf {};
   lf.l_type = df.type == 1 ? F_RDLCK : df.type == 3 ? F_WRLCK : F_UNLCK;
   lf.l_whence = df.whence;
@@ -44,8 +43,7 @@ Sys do_fcntl_lock(int fd, int cmd, uint64_t arg) {
     // struct flocktimeout: the flock, then a timespec. Linux has no timed lock wait:
     // try, and try again every 5 ms until the time is up.
     struct { int64_t sec, nsec; } to;
-    if (!vm::range_in_guest(arg + sizeof df, sizeof to)) return Sys::fail(d::EFAULT_);
-    memcpy(&to, gp<uint8_t>(arg + sizeof df), sizeof to);
+    if (!copy_in(&to, arg + sizeof df, sizeof to)) return Sys::fail(d::EFAULT_);
     int64_t left_ms = to.sec * 1000 + to.nsec / 1000000;
     lcmd = cmd == 10 ? F_SETLK64 : F_OFD_SETLK;
     for (;;) {
@@ -65,7 +63,7 @@ Sys do_fcntl_lock(int fd, int cmd, uint64_t arg) {
     // XNU reports the owner process's pid, and -1 for a lock it cannot name one for
     // (an OFD or flock lock). The host's pid is not the guest's.
     df.pid = lf.l_pid > 0 ? proc::guest_pid_of(lf.l_pid) : lf.l_pid;
-    memcpy(gp<uint8_t>(arg), &df, sizeof df);
+    if (!copy_out(arg, &df, sizeof df)) return Sys::fail(d::EFAULT_);
   }
   return Sys::ok();
 }

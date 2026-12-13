@@ -41,6 +41,26 @@ public final class MainActivity extends Activity {
     private MacControls macControls;
     private Thread bootWatch;  // the boot's end, if this app process started it (watchBoot)
     private int bootWatched = -1;  // the boot that watcher belongs to: a new boot gets its own
+    private boolean started;  // between onStart and onStop (the UI thread's)
+
+    /**
+     * iOS ended itself (Kernel.watchEnd). Power Off: the phone is off, and so is its window, not
+     * a failure; the app's next start boots it. Restart: the system has booted again, and a
+     * window on the screen links to it as it would at its start; one that is not comes to it then.
+     */
+    private final Kernel.EndListener end = new Kernel.EndListener() {
+        @Override
+        public void off() {
+            runOnUiThread(MainActivity.this::finishAndRemoveTask);
+        }
+
+        @Override
+        public void restarted() {
+            runOnUiThread(() -> {
+                if (started && !isFinishing()) recreate();
+            });
+        }
+    };
 
     /** The watch's case around its panel, with the Digital Crown and the side button (WatchCase). */
     private WatchCase watchCase;
@@ -76,7 +96,9 @@ public final class MainActivity extends Activity {
             return;
         }
         BatteryLink.start(this);  // the phone's battery, for the iOS running here
+        Kernel.endListener = end;
         TorchLink.start(this);    // the phone's camera LED, for the iOS running here
+        Wallpaper.start(this);    // Android's wallpaper as iOS's, where the settings say so
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The whole screen, under the system bars and around a camera cutout, as the
         // phone's own panel goes around its.
@@ -432,12 +454,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        started = true;
         final android.content.Context app = getApplicationContext();
         final PanelLink startLink = link;
         final AudioLink startSound = new AudioLink();
         sound = startSound;
         new Thread(() -> {  // (it looks for a running system over the network first)
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
+            Wallpaper.syncNow(app);  // before the boot too, so iOS finds the picture when it starts
             BootStats previous = Kernel.stats;
             Kernel.State state = Kernel.boot(app);
             BootStats current = Kernel.stats;
@@ -448,6 +472,9 @@ public final class MainActivity extends Activity {
                 startSound.start(port + 1);
             }
             if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
+            // After that as well: a system that is up gets no bar. The log is this boot's by now.
+            boolean running = state == Kernel.State.RUNNING;
+            panel.setBoot(running ? BootProgress.current(app) : null, running && BootLog.shown(app));
             if (state == Kernel.State.FAILED)
                 panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
                         app.getString(R.string.status_failed_detail));
@@ -575,8 +602,16 @@ public final class MainActivity extends Activity {
         if (sound != null) sound.stop();
         link.stop();
         if (homeReady != null) homeReady.stop();
+        panel.setBoot(null, false);  // nobody watches the boot from here on
         link = new PanelLink(panel, this);
         panel.setLink(link);
+        started = false;
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Kernel.endListener == end) Kernel.endListener = null;
+        super.onDestroy();
     }
 }

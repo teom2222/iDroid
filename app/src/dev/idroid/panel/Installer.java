@@ -209,8 +209,8 @@ final class Installer {
         return -1;
     }
 
-    /** A byte into the daemon's FIFO; nothing if nobody reads it (iOS not running yet). */
-    private static void wake(File fifo) {
+    /** A byte into a daemon's FIFO (this one's, the wallpaper's); nothing if nobody reads it (iOS not running yet). */
+    static void wake(File fifo) {
         signal(fifo, (byte)'\n');
     }
 

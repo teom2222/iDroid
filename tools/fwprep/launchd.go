@@ -15,7 +15,7 @@ import (
 // Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
 // launchdCoreKeepLabels changes so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v11\n"
+const launchdPruneVersion = "p1-2-v12\n"
 
 // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
 // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
@@ -173,11 +173,7 @@ var launchdDisabledLabels = []string{
 	"com.apple.devicecheckd",
 	"com.apple.adid",
 	"com.apple.amsengagementd",
-	"com.apple.amsaccountsd",
-	"com.apple.appstored",
-	"com.apple.itunesstored",
 	"com.apple.bookassetd",
-	"com.apple.jetpackassetd",
 	"com.apple.watchlistd",
 	"com.apple.videosubscriptionsd",
 	"com.apple.gamed",
@@ -282,6 +278,12 @@ var launchdDisabledLabels = []string{
 //	shows nothing, and an app's activity never shows on the Lock Screen.
 //	com.apple.photoanalysisd: the Photos widget asks it for featured photos and memories.
 //	Without this on-demand service the widget stays on its gray placeholder.
+//	com.apple.amsaccountsd, com.apple.appstored, com.apple.itunesstored,
+//	com.apple.jetpackassetd: the App Store's own stack (issues #804, #337, #428). The App
+//	Store asks for com.apple.xpc.amsaccountsd and the others as it opens; with their jobs
+//	gone from the cache every lookup fails with "No such process" and the store says it
+//	cannot connect. Like every job the prune keeps, they lose RunAtLoad and KeepAlive and
+//	start only when the store asks for them.
 var launchdReenabledLabels = []string{
 	"com.apple.videocodecd",
 	"com.apple.nanoregistryd",
@@ -295,6 +297,10 @@ var launchdReenabledLabels = []string{
 	"com.apple.donotdisturbd",
 	"com.apple.liveactivitiesd",
 	"com.apple.photoanalysisd",
+	"com.apple.amsaccountsd",
+	"com.apple.appstored",
+	"com.apple.itunesstored",
+	"com.apple.jetpackassetd",
 }
 
 // Poster (wallpaper) AppExtensions removed from launchd.plist's AppExtensions table. None:
@@ -522,6 +528,7 @@ func pruneLaunchdDocFor(doc map[string]any, watch bool) {
 // GuestFiles installs the bundled daemons in /usr/libexec before launchd starts.
 const installerJobKey = "/System/Library/LaunchDaemons/dev.idroid.installd.plist"
 const dnsJobKey = "/System/Library/LaunchDaemons/dev.idroid.dns.plist"
+const wallpaperJobKey = "/System/Library/LaunchDaemons/dev.idroid.wallpaperd.plist"
 const mdnsJobKey = "/System/Library/LaunchDaemons/com.apple.mDNSResponder.plist"
 
 func installerJob() map[string]any {
@@ -534,6 +541,21 @@ func installerJob() map[string]any {
 		"ProcessType":      "Background",
 	}
 }
+
+// The wallpaper daemon (guest/wallpaper) shows the image the app put at wallpaperImage
+// (app/src/.../Wallpaper.java) as the Home Screen's wallpaper. Not kept alive: it waits for
+// images for as long as iOS runs, and one that ended is not worth a restart every 10 s.
+func wallpaperJob() map[string]any {
+	return map[string]any{
+		"Label":            "dev.idroid.wallpaperd",
+		"ProgramArguments": []any{"/usr/libexec/idroid-wallpaperd"},
+		"UserName":         "mobile",
+		"RunAtLoad":        true,
+		"ProcessType":      "Background",
+	}
+}
+
+const wallpaperImage = "private/var/mobile/Media/iDroidWallpaper/image.jpg"
 
 // ensureOwnJobs puts iDroid's daemons into /System/Library/xpc/launchd.plist where they are
 // missing or differ (`fwprep data`, and `fwprep job`, which the app runs before each boot).
@@ -572,8 +594,10 @@ func ensureOwnJobs(root string) error {
 }
 
 // ownJobs puts iDroid's jobs into a cache's LaunchDaemons: the installer always, the DNS
-// stand-in where its binary is (and mDNSResponder then gives up its service). Says whether
-// anything changed.
+// stand-in where its binary is (and mDNSResponder then gives up its service), and the
+// wallpaper daemon where its binary is. The Photos poster extension, which PosterBoard has
+// draw the wallpaper daemon's image, is no longer pruned (launchdDisabledAppExtensions), so
+// nothing has to come back for it. Says whether anything changed.
 func ownJobs(root string, lds map[string]any) bool {
 	want := installerJob()
 	changed := !reflect.DeepEqual(lds[installerJobKey], want)
@@ -600,6 +624,15 @@ func ownJobs(root string, lds map[string]any) bool {
 	} else if os.IsNotExist(err) && lds[dnsJobKey] != nil && services != nil {
 		delete(lds, dnsJobKey)
 		services[service] = true
+		changed = true
+	}
+	_, err = os.Stat(filepath.Join(root, "usr/libexec/idroid-wallpaperd"))
+	if err == nil {
+		job := wallpaperJob()
+		changed = changed || !reflect.DeepEqual(lds[wallpaperJobKey], job)
+		lds[wallpaperJobKey] = job
+	} else if os.IsNotExist(err) && lds[wallpaperJobKey] != nil {
+		delete(lds, wallpaperJobKey)
 		changed = true
 	}
 	return changed

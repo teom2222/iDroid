@@ -52,9 +52,9 @@ emulation:
   (`git rebase -i --autosquash refs/idroid/base`). Then run `scripts/gpu-sources.sh save` to
   export the patches ([gpu/README.md](gpu/README.md), "The patches"). Never commit anything
   under `work/` or `build/`.
-- **Android app execution model.** `app/` (`dev.idroid.panel`) is plain Java with no Gradle
+- **Android app execution model.** `app/` (package `com.kip.idroid`, Java package `dev.idroid.panel`) is plain Java with no Gradle
   (`scripts/build-apk.sh`). The app itself can only execute binaries packaged as native
-  libraries (`lib/arm64/lib*.so`); however, `adb shell run-as dev.idroid.panel` can execute
+  libraries (`lib/arm64/lib*.so`); however, `adb shell run-as com.kip.idroid` can execute
   binaries placed in `files/dev/` for fast iteration without rebuilding the APK.
 
 ## Repository map
@@ -62,9 +62,9 @@ emulation:
 | Path | Role |
 | --- | --- |
 | `kernel/` | `ikernel` (C++20 static arm64 binary): traps, BSD, Mach/IPC/MIG, VM, IOKit, IOSurface, host links; `kernel/gen/` holds generated tables |
-| `app/` | Android app (`dev.idroid.panel`, plain Java + JNI, no Gradle): setup guide, boot, screen/display relay, touch, audio, IPA installer |
+| `app/` | Android app (`com.kip.idroid`, plain Java + JNI, no Gradle): setup guide, boot, screen/display relay, touch, audio, IPA installer, wallpaper |
 | `gpu/` | Hardware rendering: `gpu-host`, patches to `reims-vgpu`/`metal2vulkan`, iOS Metal bundle compat stubs, device records, GPU tests & perf scripts |
-| `guest/` | iDroid code running inside iOS (arm64e, iOS SDK): speaker audio and haptics plugin (`guest/audio/`), IPv4 DNS bridge (`guest/dns/`), IPA installer daemon (`guest/installer/`) |
+| `guest/` | iDroid code running inside iOS (arm64e, iOS SDK): speaker audio and haptics plugin (`guest/audio/`), IPv4 DNS bridge (`guest/dns/`), IPA installer daemon (`guest/installer/`), wallpaper daemon (`guest/wallpaper/`) |
 | `tools/fwprep/` | Firmware preparation tool (Go + cgo LZFSE), built for both Android and host |
 | `tools/` | `panel.py` (panel/audio client), `display-relay.c`, `gen_logo.py`, `gen_*_names.py` |
 | `fw/` | Firmware analysis (`isa_census.py`) |
@@ -79,7 +79,7 @@ emulation:
 
 Target selection: `ANDROID_SERIAL` selects the device (default `emulator-5554`).
 `IDROID_TARGET` selects where iOS lives (`shell` = `/data/local/tmp/idroid`, default;
-`app` = app data dir via `run-as dev.idroid.panel` — runs tests in `files/dev/` beside a
+`app` = app data dir via `run-as com.kip.idroid` — runs tests in `files/dev/` beside a
 running app without killing it or rebuilding the APK; `local` = no device, this arm64 Linux
 machine with the firmware in `work/local/root`, for `run.sh`/`test-guest.sh`/`test-host.sh`).
 
@@ -90,6 +90,7 @@ scripts/build-fwprep.sh             # fwprep -> build/{android,host}/fwprep
 scripts/build-audio.sh              # speaker driver -> build/guest-audio
 scripts/build-dns.sh                # DNS bridge for Network.framework -> build/guest-dns
 scripts/build-installer.sh          # IPA installer daemon -> build/guest-installer
+scripts/build-wallpaper.sh          # wallpaper daemon -> build/guest-wallpaper
 scripts/build-apk.sh                # Android APK -> build/apk/idroid.apk
 scripts/build-guest.sh              # tests/guest -> build/guest (needs iOS SDK)
 
